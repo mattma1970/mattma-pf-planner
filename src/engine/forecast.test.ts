@@ -5380,6 +5380,7 @@ const result = calculateForecast({
   describe('liability interest treatment', () => {
     const BANK = 'bank1111-1111-1111-111111111111';
     const LOAN = 'loan1111-1111-1111-111111111111';
+    const INTEREST_EXP = 'intexp1111-1111-1111-111111111111';
 
     const makeBank = () =>
       createTestAccount({
@@ -5467,6 +5468,47 @@ const result = calculateForecast({
       // No funder to service interest from, so it capitalises rather than vanishing.
       expect(loan.growth).toBeCloseTo(6000, 6);
       expect(loan.endValue).toBeCloseTo(106000, 6);
+    });
+
+    it('posts expensed interest to the selected expense account', () => {
+      const result = run([
+        makeBank(),
+        makeLoan({
+          interestTreatment: 'expense',
+          fundedByAccountId: BANK,
+          paymentType: 'interestOnly',
+          interestExpenseAccountId: INTEREST_EXP,
+        }),
+        createTestAccount({
+          id: INTEREST_EXP,
+          name: 'Loan Interest',
+          type: 'expense',
+          initialValue: 0,
+          growthProfile: { type: 'none' },
+        }),
+      ]);
+
+      // 2026: 100,000 x 6% = 6,000 lands in the interest expense account and leaves the bank.
+      const y2026 = result.years.find((yr) => yr.year === 2026)!;
+      expect(y2026.accounts.find((a) => a.accountId === INTEREST_EXP)!.endValue).toBeCloseTo(6000, 6);
+      expect(y2026.totalExpenses).toBeCloseTo(6000, 6);
+      expect(y2026.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(494000, 6);
+
+      // 2027: a fresh 6,000 — the expense account is non-recurring, so nothing carries forward.
+      const y2027 = result.years.find((yr) => yr.year === 2027)!;
+      expect(y2027.accounts.find((a) => a.accountId === INTEREST_EXP)!.endValue).toBeCloseTo(6000, 6);
+      expect(y2027.totalExpenses).toBeCloseTo(6000, 6);
+      expect(y2027.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(488000, 6);
+    });
+
+    it('warns when interest is expensed from cash but no expense account is selected', () => {
+      const result = run([makeBank(), makeLoan({ interestTreatment: 'expense', fundedByAccountId: BANK, paymentType: 'interestOnly' })]);
+
+      const y2026 = result.years.find((yr) => yr.year === 2026)!;
+      // Cash still services the interest; it just isn't attributed to any expense account.
+      expect(y2026.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(494000, 6);
+      expect(y2026.totalExpenses).toBe(0);
+      expect(y2026.warnings?.some((w) => w.message.includes('no interest expense account'))).toBe(true);
     });
   });
 

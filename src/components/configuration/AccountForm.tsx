@@ -130,6 +130,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
   const [interestBalanceMethod, setInterestBalanceMethod] = useState<'opening' | 'closing' | 'average'>(account?.interestBalanceMethod ?? 'average');
   const [paymentType, setPaymentType] = useState<LiabilityPaymentType>(account?.paymentType ?? 'principalAndInterest');
   const [interestTreatment, setInterestTreatment] = useState<LiabilityInterestTreatment>(account?.interestTreatment ?? 'capitalise');
+  const [interestExpenseAccountId, setInterestExpenseAccountId] = useState(account?.interestExpenseAccountId ?? '');
   const [creditLimit, setCreditLimit] = useState(account?.creditLimit?.toString() ?? '');
   const [annualPayment, setAnnualPayment] = useState(account?.annualPayment?.toString() ?? '');
   const [calculatePayment, setCalculatePayment] = useState(account?.calculatePayment ?? false);
@@ -166,6 +167,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
   const assetAccounts = accounts.filter((a) => a.type === 'asset' && a.id !== account?.id);
   const incomeAccounts = accounts.filter((a) => a.type === 'income' && a.id !== account?.id);
   const superAccounts = accounts.filter((a) => a.type === 'asset' && (a.assetSubType === 'superannuation' || a.assetSubType === 'allocatedPension') && a.id !== account?.id);
+  const expenseAccounts = accounts.filter((a) => a.type === 'expense' && a.id !== account?.id);
   
   // For derived income, also include any income account (for flexibility)
   const derivableIncomeAccounts = accounts.filter((a) => a.type === 'income' && a.id !== account?.id && !a.basedOnAccountId);
@@ -218,6 +220,9 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
     }
     if (requiresFundedBy && !fundedByAccountId) {
       errors.push(`${type === 'expense' ? 'Expense' : 'Liability'} accounts require a "Funded By" account`);
+    }
+    if (type === 'liability' && interestRate && interestTreatment === 'expense' && fundedByAccountId && !interestExpenseAccountId) {
+      errors.push('Liabilities expensing interest require an "Interest Expense" account to record the interest against');
     }
     if (requiresIncomeTarget && !incomeTargetAccountId) {
       errors.push('Assets with a return rate require a target income account');
@@ -345,6 +350,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
       interestBalanceMethod: type === 'liability' && interestRate ? interestBalanceMethod : undefined,
       paymentType: type === 'liability' ? paymentType : undefined,
       interestTreatment: type === 'liability' && interestRate ? interestTreatment : undefined,
+      interestExpenseAccountId: type === 'liability' && interestRate && interestTreatment === 'expense' && interestExpenseAccountId ? interestExpenseAccountId : undefined,
       creditLimit: type === 'liability' && creditLimit ? parseFloat(creditLimit) : undefined,
       annualPayment: type === 'liability' && !calculatePayment && annualPayment ? parseFloat(annualPayment) : undefined,
       calculatePayment: type === 'liability' ? calculatePayment : undefined,
@@ -1000,6 +1006,19 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
               Interest Treatment is set to Expense but no 'Payments From' account is selected.
               With nowhere to service interest from, it will capitalise into the balance instead.
             </p>
+          )}
+          {interestTreatment === 'expense' && (
+            <Select
+              label="Interest Expense Account *"
+              hint="Expensed interest is recorded here so it appears in your Accounts breakdown alongside other expenses. Create a dedicated expense account for it (e.g., 'Loan Interest')."
+              value={interestExpenseAccountId}
+              onChange={(e) => setInterestExpenseAccountId(e.target.value)}
+            >
+              <option value="">Select an expense account...</option>
+              {expenseAccounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </Select>
           )}
           
           <div className="mb-4">

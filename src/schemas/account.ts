@@ -212,6 +212,10 @@ export const AccountSchema = z.object({
   interestRate: z.number().optional(), // Annual interest rate as decimal (0.065 for 6.5%)
   interestBalanceMethod: z.enum(['opening', 'closing', 'average']).optional(), // Balance method for interest calculation
   interestTreatment: LiabilityInterestTreatmentSchema.optional(), // 'capitalise' (default) rolls interest into the balance; 'expense' services it from the funding account
+  // When interestTreatment is 'expense', this is the expense account that interest is posted to.
+  // The user creates this account (e.g., "Loan Interest") and selects it here. Interest appears
+  // in the Accounts UI alongside other expenses like travel or living costs.
+  interestExpenseAccountId: z.string().uuid().optional(),
   creditLimit: z.number().optional(), // Maximum borrowable balance. Caps auto-topup draws against this liability; unset means unlimited
   paymentType: LiabilityPaymentTypeSchema.optional(),
   annualPayment: z.number().optional(), // Fixed annual payment amount
