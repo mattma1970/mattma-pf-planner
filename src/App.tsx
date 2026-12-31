@@ -51,6 +51,15 @@ function App() {
   const [showEvents, setShowEvents] = useState(false);
   const [eventSort, setEventSort] = useState<'tag' | 'year'>('tag');
 
+  // Distinct tags across all events, for autocomplete in the event form.
+  const existingTags = useMemo(
+    () =>
+      Array.from(
+        new Set(events.map((e) => e.tag?.trim()).filter((t): t is string => !!t))
+      ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
+    [events]
+  );
+
   // Events modal sorting: 'tag' (default) groups by tag alphabetically (case-insensitive)
   // with year ascending inside each tag; untagged events sort last. 'year' sorts by year only.
   const sortedEvents = useMemo(() => {
@@ -287,6 +296,7 @@ function App() {
         persons={persons}
         forecast={forecast}
         settings={settings}
+        existingTags={existingTags}
         onSave={handleSaveEvent}
       />
       <Modal isOpen={showSettings} onClose={() => setShowSettings(false)} title="Settings" size="lg">

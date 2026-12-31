@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Button, Input, NotesField, Select } from '../ui';
 import type { Event, EventType, SuperContributionType, SuperContributionSource } from '../../schemas/event';
 import type { Account } from '../../schemas/account';
@@ -14,11 +14,13 @@ interface EventFormProps {
   persons?: Person[];
   forecast?: ForecastResult | null;
   settings?: Settings;
+  /** Tags already used on other events, for autocomplete suggestions. */
+  existingTags?: string[];
   onSubmit: (data: Omit<Event, 'id'>) => void;
   onCancel: () => void;
 }
 
-export function EventForm({ event, accounts, persons, forecast, settings, onSubmit, onCancel }: EventFormProps) {
+export function EventForm({ event, accounts, persons, forecast, settings, existingTags, onSubmit, onCancel }: EventFormProps) {
   const getSourceConfig = (source: SuperContributionSource) => {
     const customConfigs = settings?.super?.sourceConfigs;
     if (customConfigs) {
@@ -31,7 +33,49 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
   const [type, setType] = useState<EventType>(event?.type ?? 'income');
   const [description, setDescription] = useState(event?.description ?? '');
   const [tag, setTag] = useState(event?.tag ?? '');
+  const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
+  const [tagHighlight, setTagHighlight] = useState(-1);
   const [notes, setNotes] = useState(event?.notes ?? '');
+
+  // Autocomplete suggestions: prefix matches first, then substring matches;
+  // with an empty query show the first few existing tags for discoverability.
+  const tagSuggestions = useMemo(() => {
+    const pool = existingTags ?? [];
+    const query = tag.trim().toLowerCase();
+    if (!query) return pool.slice(0, 8);
+    const prefix: string[] = [];
+    const contains: string[] = [];
+    for (const t of pool) {
+      const lower = t.toLowerCase();
+      if (lower === query) continue; // already exactly what's typed
+      if (lower.startsWith(query)) prefix.push(t);
+      else if (lower.includes(query)) contains.push(t);
+    }
+    return [...prefix, ...contains].slice(0, 8);
+  }, [tag, existingTags]);
+
+  const handleTagKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape' && tagDropdownOpen && tagSuggestions.length > 0) {
+      // Close the dropdown without letting the modal's Escape handler close the whole modal.
+      e.preventDefault();
+      e.stopPropagation();
+      setTagDropdownOpen(false);
+      return;
+    }
+    if (!tagDropdownOpen || tagSuggestions.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setTagHighlight((i) => (i + 1) % tagSuggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setTagHighlight((i) => (i - 1 + tagSuggestions.length) % tagSuggestions.length);
+    } else if (e.key === 'Enter' && tagHighlight >= 0) {
+      e.preventDefault();
+      setTag(tagSuggestions[tagHighlight]);
+      setTagDropdownOpen(false);
+      setTagHighlight(-1);
+    }
+  };
   const [amount, setAmount] = useState(event?.amount?.toString() ?? '0');
   const [affectedAccountId, setAffectedAccountId] = useState(event?.affectedAccountId ?? '');
   const [sourceAccountId, setSourceAccountId] = useState(event?.sourceAccountId ?? '');
@@ -181,12 +225,50 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
         required
       />
 
-      <Input
-        label="Tag"
-        value={tag}
-        onChange={(e) => setTag(e.target.value)}
-        placeholder="e.g. property, travel (optional)"
-      />
+      <div className="flex flex-col gap-1 relative">
+        <label htmlFor="event-tag" className="text-sm font-medium text-gray-700">
+          Tag
+        </label>
+        <input
+          id="event-tag"
+          className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          value={tag}
+          onChange={(e) => {
+            setTag(e.target.value);
+            setTagHighlight(-1);
+            setTagDropdownOpen(true);
+          }}
+          onFocus={() => setTagDropdownOpen(true)}
+          onBlur={() => setTagDropdownOpen(false)}
+          onKeyDown={handleTagKeyDown}
+          placeholder="e.g. property, travel (optional)"
+          autoComplete="off"
+        />
+        {tagDropdownOpen && tagSuggestions.length > 0 && (
+          <ul className="absolute top-full left-0 right-0 mt-1 z-20 bg-white border border-gray-200 rounded-md shadow-lg max-h-48 overflow-auto">
+            {tagSuggestions.map((s, i) => (
+              <li key={s}>
+                <button
+                  type="button"
+                  // mousedown + preventDefault so the input keeps focus until the click lands
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setTag(s);
+                    setTagDropdownOpen(false);
+                    setTagHighlight(-1);
+                  }}
+                  onMouseEnter={() => setTagHighlight(i)}
+                  className={`w-full text-left px-3 py-1.5 text-sm ${
+                    i === tagHighlight ? 'bg-blue-50 text-blue-900' : 'text-gray-700'
+                  }`}
+                >
+                  {s}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <NotesField value={notes} onChange={setNotes} />
 
