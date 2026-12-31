@@ -30,3 +30,42 @@ describe('resolveForecastYears', () => {
     expect(resolveForecastYears(undefined, 2027)).toEqual({ startYear: 2027, endYear: 2067 });
   });
 });
+
+
+import { filterForecastYears } from './forecast-years';
+import type { ForecastResult } from '../schemas';
+
+describe('filterForecastYears', () => {
+  const makeForecast = (start: number, end: number) => ({
+    years: Array.from({ length: end - start + 1 }, (_, i) => ({ year: start + i })),
+    summary: { startYear: start, endYear: end, peakAssets: 0, peakAssetsYear: start, finalAssets: 0 },
+  }) as unknown as ForecastResult;
+
+  it('returns null forecasts unchanged', () => {
+    expect(filterForecastYears(null, 2027)).toBeNull();
+  });
+
+  it('returns the same object when no display year is set', () => {
+    const f = makeForecast(2026, 2028);
+    expect(filterForecastYears(f, undefined)).toBe(f);
+    expect(filterForecastYears(f, null)).toBe(f);
+  });
+
+  it('hides years before the display year but keeps the rest', () => {
+    const f = makeForecast(2026, 2028);
+    const filtered = filterForecastYears(f, 2027)!;
+    expect(filtered.years.map((y) => y.year)).toEqual([2027, 2028]);
+    expect(filtered.summary).toBe(f.summary);
+  });
+
+  it('returns the same object when nothing is hidden', () => {
+    const f = makeForecast(2026, 2028);
+    expect(filterForecastYears(f, 2026)).toBe(f);
+    expect(filterForecastYears(f, 2020)).toBe(f);
+  });
+
+  it('never blanks the UI when the display year is beyond the horizon', () => {
+    const f = makeForecast(2026, 2028);
+    expect(filterForecastYears(f, 2099)).toBe(f);
+  });
+});
