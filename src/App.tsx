@@ -5,6 +5,7 @@ import { NetWorthChart, IncomeExpenseChart } from './components/charts';
 import { AccountModal, EpochAssumptionsMatrix, EventModal } from './components/configuration';
 import { Header } from './components/Header';
 import { Modal, Button } from './components/ui';
+import { resolveForecastYears } from './data/forecast-years';
 import type { Account, AccountInput } from './schemas/account';
 import type { Event } from './schemas/event';
 import type { Epoch } from './schemas/epoch';
@@ -32,7 +33,10 @@ function App() {
   const { settings, updateSettings, refresh: refreshSettings } = useSettings();
 
   const currentYear = new Date().getFullYear();
-  const { forecast, loading, refresh: refreshForecast } = useForecast(currentYear, currentYear + 40);
+  // Opening balances are anchored to the plan's Opening Balance Year (assumptions.startYear),
+  // not the system clock, so a plan set up in an earlier year rolls forward correctly.
+  const { startYear, endYear } = resolveForecastYears(assumptions, currentYear);
+  const { forecast, loading, refresh: refreshForecast } = useForecast(startYear, endYear);
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -467,6 +471,61 @@ function App() {
             <p className="text-xs text-gray-500 mt-1">
               Background color for section headers (Account, Details, Calculated Totals)
             </p>
+          </div>
+
+          {/* Forecast Years */}
+          <div className="border-t pt-6">
+            <h3 className="text-sm font-semibold text-amber-800 mb-4">Forecast Years</h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Opening Balance Year
+                </label>
+                <input
+                  type="number"
+                  value={assumptions?.startYear ?? ''}
+                  placeholder={String(currentYear)}
+                  disabled={!assumptions}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    const parsed = v === '' ? undefined : parseInt(v, 10);
+                    updateAssumptions({ startYear: parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined });
+                  }}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  The year account opening balances apply to. The forecast starts here instead of the
+                  current system year, so opening balances roll forward with growth and transactions
+                  as time passes. Leave blank to anchor to the current year.
+                </p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Forecast End Year
+                </label>
+                <input
+                  type="number"
+                  value={assumptions?.endYear ?? ''}
+                  placeholder={String((assumptions?.startYear ?? currentYear) + 40)}
+                  disabled={!assumptions}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    const parsed = v === '' ? undefined : parseInt(v, 10);
+                    updateAssumptions({ endYear: parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined });
+                  }}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  The final year of the forecast. Defaults to Opening Balance Year + 40.
+                </p>
+              </div>
+            </div>
+            {assumptions?.startYear !== undefined && assumptions?.endYear !== undefined && assumptions.endYear <= assumptions.startYear && (
+              <p className="text-xs text-red-600 mt-2">
+                The end year must be after the opening balance year — the forecast will be clamped to
+                at least one year after it.
+              </p>
+            )}
           </div>
 
           {/* Tax Settings */}

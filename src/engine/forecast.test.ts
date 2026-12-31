@@ -5676,4 +5676,43 @@ const result = calculateForecast({
       expect(rm.endValue).toBeCloseTo(40000, 6);
     });
   });
+
+  describe('opening balance anchoring', () => {
+    it('anchors initialValue to the forecast start year and rolls it forward', () => {
+      const bank = createTestAccount({
+        id: 'anchor-bank-1111-1111-1111-111111111111',
+        name: 'Bank',
+        type: 'asset',
+        initialValue: 100,
+        growthProfile: { type: 'fixed', rate: 0.1 },
+        liquidityType: 'liquid',
+      });
+
+      const result = calculateForecast({
+        accounts: [bank],
+        assumptions: { cpi: { baseValue: 0 } },
+        epochs: [
+          { id: 'epoch-1111-1111-1111-111111111111', name: 'Default', startYear: 2020, endYear: 2100, order: 0 },
+        ],
+        events: [],
+        persons: [],
+        settings: { ...defaultSettings },
+        startYear: 2026,
+        endYear: 2027,
+      });
+
+      const y2026 = result.years.find((y) => y.year === 2026)!;
+      const y2027 = result.years.find((y) => y.year === 2027)!;
+      const b2026 = y2026.accounts.find((a) => a.accountId === bank.id)!;
+      const b2027 = y2027.accounts.find((a) => a.accountId === bank.id)!;
+
+      // $100 is the balance at the START of the pinned forecast year (2026),
+      // not re-anchored to whatever year the system clock reports.
+      expect(b2026.startValue).toBeCloseTo(100, 6);
+      expect(b2026.endValue).toBeCloseTo(110, 6);
+      // 2027 opens with 2026's closing balance — the opening rolled forward with growth.
+      expect(b2027.startValue).toBeCloseTo(110, 6);
+      expect(b2027.endValue).toBeCloseTo(121, 6);
+    });
+  });
 });
