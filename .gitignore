@@ -15,6 +15,9 @@ dist-ssr
 # Claude Code internal files
 .claude/
 
+# Saved financial plans - personal data, never commit
+/data/*.json
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
