@@ -198,7 +198,7 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
 
   const pushEntries = (...newEntries: ChatEntry[]) => setEntries((prev) => [...prev, ...newEntries]);
 
-  const formatZodIssues = (error: { issues: Array<{ path: Array<string | number>; message: string }> }) =>
+  const formatZodIssues = (error: { issues: Array<{ path: Array<PropertyKey>; message: string }> }) =>
     error.issues.map((i) => `- ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
 
   /**

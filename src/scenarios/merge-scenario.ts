@@ -108,7 +108,7 @@ export function validateOverlayReferences(overlay: ScenarioOverlay, baseline: Pl
   for (const c of overlay.accounts ?? []) where('account', c.accountId);
   for (const c of overlay.persons ?? []) where('person', c.personId);
   for (const ev of overlay.events?.add ?? []) {
-    for (const [field, id] of [
+    for (const [, id] of [
       ['affectedAccountId', ev.affectedAccountId],
       ['sourceAccountId', ev.sourceAccountId],
       ['targetAccountId', ev.targetAccountId],

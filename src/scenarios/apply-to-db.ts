@@ -43,11 +43,7 @@ export async function applyOverlayToDb(overlay: ScenarioOverlay): Promise<void> 
   const after = applyOverlay(before, overlay);
   await db.transaction(
     'rw',
-    db.accounts,
-    db.events,
-    db.persons,
-    db.epochs,
-    db.assumptions,
+    [db.accounts, db.events, db.persons, db.epochs, db.assumptions],
     async () => {
       await diffAndWrite(db.accounts, before.accounts, after.accounts);
       await diffAndWrite(db.events, before.events, after.events);
