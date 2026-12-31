@@ -39,6 +39,9 @@ export const EventSchema = z.object({
   year: z.number().int(),
   type: EventTypeSchema,
   description: z.string(),
+  // Free-form tag for grouping/sorting events in the Events UI (e.g. "property", "travel").
+  // Never used in calculations.
+  tag: z.string().optional(),
   // Free-form notes giving context beyond the short description
   // (e.g. why the amount was chosen, what it replaces). Never used in calculations.
   notes: z.string().optional(),

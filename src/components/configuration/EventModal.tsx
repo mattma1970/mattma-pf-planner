@@ -14,10 +14,12 @@ interface EventModalProps {
   persons?: Person[];
   forecast?: ForecastResult | null;
   settings?: Settings;
+  /** Tags already used on other events, for autocomplete suggestions. */
+  existingTags?: string[];
   onSave: (data: Omit<Event, 'id'>) => void;
 }
 
-export function EventModal({ isOpen, onClose, event, accounts, persons, forecast, settings, onSave }: EventModalProps) {
+export function EventModal({ isOpen, onClose, event, accounts, persons, forecast, settings, existingTags, onSave }: EventModalProps) {
   const title = event ? 'Edit Event' : 'Add Event';
 
   const handleSubmit = (data: Omit<Event, 'id'>) => {
@@ -33,6 +35,7 @@ export function EventModal({ isOpen, onClose, event, accounts, persons, forecast
         persons={persons}
         forecast={forecast}
         settings={settings}
+        existingTags={existingTags}
         onSubmit={handleSubmit}
         onCancel={onClose}
       />
