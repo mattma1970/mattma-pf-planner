@@ -1,6 +1,6 @@
-# Retirement Financial Planner
+# Financial Planner
 
-A web application for Australian retirement financial planning with scenario analysis.
+A web application for Australian financial planning with scenario analysis.
 
 ## Features (Phase 1 - MVP)
 
