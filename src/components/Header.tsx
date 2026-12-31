@@ -8,6 +8,7 @@ interface HeaderProps {
   onShowAssumptions: () => void;
   onShowEvents: () => void;
   onShowSettings: () => void;
+  onShowScenarios: () => void;
   onDataChange?: () => void;
   showEventHighlights: boolean;
   onToggleEventHighlights: () => void;
@@ -101,6 +102,11 @@ const Icons = {
       <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM8.94 6.94a.75.75 0 11-1.061-1.061 3 3 0 112.871 5.026v.345a.75.75 0 01-1.5 0v-.5c0-.72.57-1.172 1.081-1.287A1.5 1.5 0 108.94 6.94zM10 15a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
     </svg>
   ),
+  chat: (
+    <svg viewBox="0 0 20 20" fill="currentColor">
+      <path fillRule="evenodd" d="M4 3a2 2 0 00-2 2v6a2 2 0 002 2h1v2.117a.75.75 0 001.2.6L10.879 13H16a2 2 0 002-2V5a2 2 0 00-2-2H4zm3.5 4.5a.75.75 0 01.75-.75h5.5a.75.75 0 010 1.5h-5.5A.75.75 0 017.5 7.5zm.75 2.75a.75.75 0 000 1.5h3.5a.75.75 0 000-1.5h-3.5z" clipRule="evenodd" />
+    </svg>
+  ),
 };
 
 export function Header({ 
@@ -108,6 +114,7 @@ export function Header({
   onShowAssumptions, 
   onShowEvents, 
   onShowSettings,
+  onShowScenarios,
   onDataChange,
   showEventHighlights,
   onToggleEventHighlights,
@@ -216,6 +223,10 @@ export function Header({
             
             {/* Events */}
             <ToolbarButton icon={Icons.events} label="Events" onClick={onShowEvents} tooltip="Manage one-time financial events" />
+            <ToolbarDivider />
+
+            {/* Experimental AI scenario chat */}
+            <ToolbarButton icon={Icons.chat} label="AI Chat" onClick={onShowScenarios} tooltip="Design what-if scenarios with a local AI assistant (experimental)" />
             <ToolbarButton 
               icon={showEventHighlights ? Icons.eye : Icons.eyeOff} 
               label="Highlights" 

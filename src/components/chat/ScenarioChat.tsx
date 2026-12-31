@@ -1,0 +1,419 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PlanData } from '../../schemas/plan-file';
+import { calculateForecast } from '../../engine/forecast';
+import {
+  applyOverlay,
+  applyOverlayToDb,
+  buildSystemPrompt,
+  describeOverlay,
+  ScenarioOverlaySchema,
+  validateOverlayReferences,
+  type ScenarioOverlay,
+} from '../../scenarios';
+import {
+  chatComplete,
+  extractScenarioJson,
+  loadLlmConfig,
+  saveLlmConfig,
+  type ChatMessage,
+  type LlmConfig,
+} from '../../services/llm-client';
+
+interface ScenarioChatProps {
+  isOpen: boolean;
+  onClose: () => void;
+  /** Null while the plan is still loading from IndexedDB. */
+  plan: PlanData | null;
+  startYear: number;
+  endYear: number;
+  /** Called after a scenario is applied so the app can refresh its hooks. */
+  onApplied: () => void;
+}
+
+interface ChatEntry {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  overlay?: ScenarioOverlay;
+  preview?: { baselineFinal: number; scenarioFinal: number } | null;
+  applied?: boolean;
+  discarded?: boolean;
+  failed?: boolean;
+}
+
+const money = (n: number): string =>
+  new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(n);
+
+const FENCE_RE = /```(?:scenario|json)\s*\n[\s\S]*?```/g;
+
+function ProposalCard({
+  entry,
+  plan,
+  applying,
+  onApply,
+  onDiscard,
+}: {
+  entry: ChatEntry;
+  plan: PlanData;
+  applying: boolean;
+  onApply: () => void;
+  onDiscard: () => void;
+}) {
+  const overlay = entry.overlay as ScenarioOverlay;
+  const lines = useMemo(() => describeOverlay(overlay, plan), [overlay, plan]);
+  const delta = entry.preview ? entry.preview.scenarioFinal - entry.preview.baselineFinal : null;
+  const deltaPct = entry.preview && entry.preview.baselineFinal !== 0 ? (delta! / entry.preview.baselineFinal) * 100 : null;
+
+  return (
+    <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-2">
+      <div>
+        <p className="text-xs font-semibold text-gray-900">{overlay.name}</p>
+        {overlay.description && <p className="text-[11px] text-gray-500">{overlay.description}</p>}
+      </div>
+      <ul className="text-[11px] text-gray-700 list-disc pl-4 space-y-0.5">
+        {lines.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+      {entry.preview && (
+        <p className="text-[11px] text-gray-600">
+          Final assets: {money(entry.preview.baselineFinal)} →{' '}
+          <span className={delta! >= 0 ? 'text-green-700 font-medium' : 'text-red-700 font-medium'}>
+            {money(entry.preview.scenarioFinal)}
+            {deltaPct !== null && ` (${delta! >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%)`}
+          </span>
+        </p>
+      )}
+      {entry.applied ? (
+        <p className="text-[11px] font-medium text-green-700">✓ Applied to plan</p>
+      ) : entry.discarded ? (
+        <p className="text-[11px] text-gray-400">Discarded</p>
+      ) : (
+        <div className="flex gap-2 pt-1">
+          <button
+            onClick={onApply}
+            disabled={applying}
+            className="rounded bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {applying ? 'Applying…' : 'Apply to plan'}
+          </button>
+          <button
+            onClick={onDiscard}
+            disabled={applying}
+            className="rounded border border-gray-300 px-3 py-1 text-[11px] text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+          >
+            Discard
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Message({
+  entry,
+  plan,
+  applyingId,
+  onApply,
+  onDiscard,
+}: {
+  entry: ChatEntry;
+  plan: PlanData | null;
+  applyingId: string | null;
+  onApply: (entry: ChatEntry) => void;
+  onDiscard: (entry: ChatEntry) => void;
+}) {
+  if (entry.role === 'user') {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[85%] rounded-lg bg-blue-600 px-3 py-2 text-xs text-white whitespace-pre-wrap">
+          {entry.content}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <div
+        className={`max-w-[95%] rounded-lg px-3 py-2 text-xs whitespace-pre-wrap ${
+          entry.failed ? 'bg-red-50 text-red-800' : 'bg-gray-100 text-gray-800'
+        }`}
+      >
+        {entry.content}
+      </div>
+      {entry.overlay && plan && (
+        <ProposalCard
+          entry={entry}
+          plan={plan}
+          applying={applyingId === entry.id}
+          onApply={() => onApply(entry)}
+          onDiscard={() => onDiscard(entry)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onApplied }: ScenarioChatProps) {
+  const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [applyingId, setApplyingId] = useState<string | null>(null);
+  const [config, setConfig] = useState<LlmConfig>(() => loadLlmConfig());
+  const [showConfig, setShowConfig] = useState(false);
+  const [configDraft, setConfigDraft] = useState<LlmConfig | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const counter = useRef(0);
+  const nextId = () => `entry-${++counter.current}`;
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [entries, busy]);
+
+  const computePreview = (overlay: ScenarioOverlay) => {
+    if (!plan) return null;
+    try {
+      const base = calculateForecast({ ...plan, startYear, endYear });
+      const scen = calculateForecast({ ...applyOverlay(plan, overlay), startYear, endYear });
+      return { baselineFinal: base.summary.finalAssets, scenarioFinal: scen.summary.finalAssets };
+    } catch {
+      return null;
+    }
+  };
+
+  /** Prior conversation as LLM messages. Overlay proposals are re-serialised so the
+   *  model can see exactly what it proposed on earlier turns. */
+  const historyMessages = (): ChatMessage[] => {
+    const msgs: ChatMessage[] = [];
+    for (const e of entries) {
+      if (e.failed) continue;
+      let content = e.content;
+      if (e.overlay) {
+        content += `\n\nProposed overlay:\n\`\`\`scenario\n${JSON.stringify(e.overlay, null, 2)}\n\`\`\``;
+      }
+      msgs.push({ role: e.role, content });
+    }
+    return msgs;
+  };
+
+  const pushEntries = (...newEntries: ChatEntry[]) => setEntries((prev) => [...prev, ...newEntries]);
+
+  const formatZodIssues = (error: { issues: Array<{ path: Array<string | number>; message: string }> }) =>
+    error.issues.map((i) => `- ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
+
+  /**
+   * One user turn: send history, and if the reply contains an overlay, validate it
+   * (schema, then referential sanity) with up to two automatic retries that feed the
+   * errors back to the model. Plain-text replies are just shown.
+   */
+  const runTurn = async (userText: string) => {
+    if (!plan) return;
+    setBusy(true);
+    let messages: ChatMessage[] = [
+      { role: 'system', content: buildSystemPrompt(plan) },
+      ...historyMessages(),
+      { role: 'user', content: userText },
+    ];
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const reply = await chatComplete(config, messages);
+        const extraction = extractScenarioJson(reply);
+
+        if (extraction.kind === 'none') {
+          pushEntries({ id: nextId(), role: 'assistant', content: reply });
+          return;
+        }
+
+        const displayContent = reply.replace(FENCE_RE, '').trim() || reply.trim();
+
+        if (extraction.kind === 'invalid') {
+          if (attempt === 2) {
+            pushEntries({ id: nextId(), role: 'assistant', content: `${displayContent}\n\n⚠️ Could not parse the scenario JSON: ${extraction.reason}.`, failed: true });
+            return;
+          }
+          messages = [
+            ...messages,
+            { role: 'assistant', content: reply },
+            { role: 'user', content: `Your scenario block could not be parsed: ${extraction.reason || 'invalid JSON'}. Re-emit the corrected overlay in a single \`\`\`scenario block, changing nothing else.` },
+          ];
+          continue;
+        }
+
+        const parsed = ScenarioOverlaySchema.safeParse(extraction.value);
+        const refProblems = parsed.success ? validateOverlayReferences(parsed.data, plan) : [];
+        if (parsed.success && refProblems.length === 0) {
+          pushEntries({
+            id: nextId(),
+            role: 'assistant',
+            content: displayContent,
+            overlay: parsed.data,
+            preview: computePreview(parsed.data),
+          });
+          return;
+        }
+
+        const issues = parsed.success ? refProblems : formatZodIssues(parsed.error);
+        if (attempt === 2) {
+          pushEntries({ id: nextId(), role: 'assistant', content: `${displayContent}\n\n⚠️ The overlay failed validation:\n${issues}`, failed: true });
+          return;
+        }
+        messages = [
+          ...messages,
+          { role: 'assistant', content: reply },
+          { role: 'user', content: `The scenario overlay failed validation:\n${issues}\n\nFix the problems and re-emit the full corrected overlay in a single \`\`\`scenario block.` },
+        ];
+      }
+    } catch (err) {
+      pushEntries({ id: nextId(), role: 'assistant', content: `Error: ${(err as Error).message}`, failed: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = () => {
+    const text = input.trim();
+    if (!text || busy || !plan) return;
+    setInput('');
+    pushEntries({ id: nextId(), role: 'user', content: text });
+    void runTurn(text);
+  };
+
+  const handleApply = async (entry: ChatEntry) => {
+    if (!entry.overlay) return;
+    setApplyingId(entry.id);
+    try {
+      await applyOverlayToDb(entry.overlay);
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, applied: true } : e)));
+      onApplied();
+    } catch (err) {
+      pushEntries({ id: nextId(), role: 'assistant', content: `Failed to apply the scenario: ${(err as Error).message}`, failed: true });
+    } finally {
+      setApplyingId(null);
+    }
+  };
+
+  const handleDiscard = (entry: ChatEntry) =>
+    setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, discarded: true } : e)));
+
+  if (!isOpen) return null;
+
+  return (
+    <>
+      <div className="fixed inset-0 z-40 bg-black/30" onClick={onClose} aria-hidden />
+      <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[560px] flex-col bg-white shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900">AI Scenario Chat</h2>
+            <p className="text-[11px] text-gray-500">Experimental — proposes overlays for your review before anything is applied</p>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => {
+                setConfigDraft(config);
+                setShowConfig((v) => !v);
+              }}
+              title="LLM settings"
+              className="rounded p-1.5 text-gray-500 hover:bg-gray-100"
+            >
+              ⚙️
+            </button>
+            <button onClick={onClose} title="Close" className="rounded p-1.5 text-gray-500 hover:bg-gray-100">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        {/* Config panel */}
+        {showConfig && configDraft && (
+          <div className="space-y-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
+            <label className="block text-[11px] font-medium text-gray-600">
+              API endpoint (OpenAI-compatible)
+              <input
+                value={configDraft.baseUrl}
+                onChange={(e) => setConfigDraft({ ...configDraft, baseUrl: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
+                placeholder="http://localhost:11434/v1"
+              />
+            </label>
+            <label className="block text-[11px] font-medium text-gray-600">
+              Model
+              <input
+                value={configDraft.model}
+                onChange={(e) => setConfigDraft({ ...configDraft, model: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
+                placeholder="e.g. llama3.1, qwen2.5:14b"
+              />
+            </label>
+            <p className="text-[10px] text-gray-400">
+              For Ollama, start the server with OLLAMA_ORIGINS=* so the browser can reach it. Larger instruct models
+              follow the overlay schema far better than small ones.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  saveLlmConfig(configDraft);
+                  setConfig(configDraft);
+                  setShowConfig(false);
+                }}
+                className="rounded bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-700"
+              >
+                Save
+              </button>
+              <button
+                onClick={() => setShowConfig(false)}
+                className="rounded border border-gray-300 px-3 py-1 text-[11px] text-gray-600 hover:bg-gray-100"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Messages */}
+        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+          {entries.length === 0 && (
+            <div className="space-y-1.5 text-xs text-gray-500">
+              <p className="font-medium text-gray-700">
+                Describe a scenario and the assistant will propose an overlay you can preview and apply.
+              </p>
+              <p>
+                Try: "Model a two-year market downturn starting {new Date().getFullYear() + 1} with returns down 5%." or
+                "We're retiring in 2030 instead of 2032 — what changes?"
+              </p>
+            </div>
+          )}
+          {entries.map((e) => (
+            <Message key={e.id} entry={e} plan={plan} applyingId={applyingId} onApply={handleApply} onDiscard={handleDiscard} />
+          ))}
+          {busy && <div className="animate-pulse text-xs text-gray-400">Assistant is thinking…</div>}
+        </div>
+
+        {/* Input */}
+        <div className="flex gap-2 border-t border-gray-200 p-3">
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            rows={2}
+            disabled={busy || !plan}
+            placeholder={plan ? 'Describe a scenario… (Enter to send, Shift+Enter for a new line)' : 'Loading plan…'}
+            className="flex-1 resize-none rounded border border-gray-300 px-2 py-1.5 text-xs"
+          />
+          <button
+            onClick={send}
+            disabled={busy || !plan || !input.trim()}
+            className="self-end rounded bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            Send
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}
