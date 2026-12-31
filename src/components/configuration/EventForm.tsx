@@ -35,6 +35,14 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
   const [sourceAccountId, setSourceAccountId] = useState(event?.sourceAccountId ?? '');
   const [targetAccountId, setTargetAccountId] = useState(event?.targetAccountId ?? '');
   const [transferAll, setTransferAll] = useState(event?.transferAll ?? false);
+
+  // Income/expense events may only target accounts of the matching type, so the amount always
+  // lands on a line that shows up in the Accounts UI.
+  const eligibleAccounts = accounts.filter((a) => {
+    if (type === 'income') return a.type === 'income';
+    if (type === 'expense') return a.type === 'expense';
+    return true;
+  });
   
   // Tax settings
   const [taxTreatmentType, setTaxTreatmentType] = useState<EventTaxTreatmentType | ''>(event?.taxTreatmentType ?? '');
@@ -334,10 +342,17 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
             onChange={(e) => setAffectedAccountId(e.target.value)}
           >
             <option value="">None</option>
-            {accounts.map((a) => (
+            {eligibleAccounts.map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </Select>
+          {(type === 'income' || type === 'expense') && (
+            <p className="mt-2 text-xs text-gray-500">
+              {type === 'expense'
+                ? 'Only expense accounts are listed. To move the cash, set the account\'s growth type to "Non-Recurring" and give it a "Funded By" account.'
+                : 'Only income accounts are listed. To move the cash, set the account\'s growth type to "Non-Recurring" and give it a "Deposits To" account.'}
+            </p>
+          )}
         </>
       )}
 

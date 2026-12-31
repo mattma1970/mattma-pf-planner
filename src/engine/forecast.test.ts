@@ -5246,4 +5246,127 @@ const result = calculateForecast({
       expect(reconciliationWarnings).toHaveLength(0);
     });
   });
+  describe('non-recurring flow accounts', () => {
+    const bankId = 'bank1111-1111-1111-111111111111';
+    const makeBank = () => createTestAccount({
+      id: bankId,
+      name: 'Bank',
+      type: 'asset',
+      initialValue: 100_000,
+      growthProfile: { type: 'fixed', rate: 0.04 },
+    });
+
+    it('records a one-off expense event as a positive expense and drains the funded account', () => {
+      const exp = createTestAccount({
+        id: 'exp111-1111-1111-111111111111',
+        name: 'One-off Expenses',
+        type: 'expense',
+        initialValue: 0,
+        fundedByAccountId: bankId,
+        growthProfile: { type: 'none' },
+      });
+      const event: Event = {
+        id: 'evt1-1111-1111-1111-111111111111',
+        year: 2027,
+        type: 'expense',
+        description: 'One-off purchase',
+        amount: 10_000,
+        affectedAccountId: exp.id,
+      };
+
+      const result = calculateForecast({
+        accounts: [makeBank(), exp],
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [event],
+        persons: [],
+        settings: testSettings,
+        startYear: 2026,
+        endYear: 2028,
+      });
+
+      const y2027 = result.years.find((y) => y.year === 2027)!;
+      const y2028 = result.years.find((y) => y.year === 2028)!;
+
+      expect(y2027.totalExpenses).toBe(10_000);
+      expect(y2027.accounts.find((a) => a.accountId === exp.id)?.endValue).toBe(10_000);
+
+      // Cash actually left the bank
+      const bank2027 = y2027.accounts.find((a) => a.accountId === bankId)!;
+      expect(bank2027.endValue).toBeLessThan(100_000 * Math.pow(1.04, 2));
+
+      // Does not recur
+      expect(y2028.totalExpenses).toBe(0);
+      expect(y2028.accounts.find((a) => a.accountId === exp.id)?.endValue).toBe(0);
+    });
+
+    it('records a one-off income event and deposits it to the target account', () => {
+      const inc = createTestAccount({
+        id: 'inc111-1111-1111-111111111111',
+        name: 'One-off Income',
+        type: 'income',
+        initialValue: 0,
+        depositsToAccountId: bankId,
+        growthProfile: { type: 'none' },
+      });
+      const event: Event = {
+        id: 'evt2-1111-1111-1111-111111111111',
+        year: 2027,
+        type: 'income',
+        description: 'Windfall',
+        amount: 25_000,
+        affectedAccountId: inc.id,
+      };
+
+      const result = calculateForecast({
+        accounts: [makeBank(), inc],
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [event],
+        persons: [],
+        settings: testSettings,
+        startYear: 2026,
+        endYear: 2028,
+      });
+
+      const y2027 = result.years.find((y) => y.year === 2027)!;
+      const y2028 = result.years.find((y) => y.year === 2028)!;
+
+      expect(y2027.totalIncome).toBe(25_000);
+      expect(y2027.accounts.find((a) => a.accountId === inc.id)?.endValue).toBe(25_000);
+
+      const bank2027 = y2027.accounts.find((a) => a.accountId === bankId)!;
+      expect(bank2027.endValue).toBeGreaterThan(100_000 * Math.pow(1.04, 2));
+
+      expect(y2028.totalIncome).toBe(0);
+      expect(y2028.accounts.find((a) => a.accountId === inc.id)?.endValue).toBe(0);
+    });
+
+    it('contributes nothing when a non-recurring account has no events', () => {
+      const exp = createTestAccount({
+        id: 'exp222-1111-1111-1111-111111111111',
+        name: 'Quiet Expenses',
+        type: 'expense',
+        initialValue: 0,
+        fundedByAccountId: bankId,
+        growthProfile: { type: 'none' },
+      });
+
+      const result = calculateForecast({
+        accounts: [makeBank(), exp],
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [],
+        persons: [],
+        settings: testSettings,
+        startYear: 2026,
+        endYear: 2028,
+      });
+
+      for (const y of result.years) {
+        expect(y.totalExpenses).toBe(0);
+        expect(y.accounts.find((a) => a.accountId === exp.id)?.endValue).toBe(0);
+      }
+    });
+  });
 });

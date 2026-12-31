@@ -210,6 +210,9 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
     if (requiresDepositsTo && !depositsToAccountId) {
       errors.push('Income accounts require a "Deposits To" account');
     }
+    if (growthType === 'none' && type !== 'income' && type !== 'expense') {
+      errors.push('Non-recurring growth is only available for income and expense accounts');
+    }
     if (requiresFundedBy && !fundedByAccountId) {
       errors.push(`${type === 'expense' ? 'Expense' : 'Liability'} accounts require a "Funded By" account`);
     }
@@ -264,6 +267,8 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
           return { type: 'increasing' as const, rate, changePerYear: change };
         case 'decreasing':
           return { type: 'decreasing' as const, rate, changePerYear: change };
+        case 'none':
+          return { type: 'none' as const };
       }
     })();
 
@@ -786,7 +791,17 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
           <option value="cpiLinked">CPI Based</option>
           <option value="increasing">Increasing Rate</option>
           <option value="decreasing">Decreasing Rate</option>
+          {(type === 'income' || type === 'expense') && (
+            <option value="none">Non-Recurring (event driven)</option>
+          )}
         </Select>
+
+        {growthType === 'none' && (
+          <p className="mt-2 text-xs text-gray-500">
+            No growth formula is applied. This account takes its value from income/expense events
+            targeted at it in a given year, and does not carry into later years.
+          </p>
+        )}
 
         {growthType === 'fixed' && (
           <div className="mt-3">

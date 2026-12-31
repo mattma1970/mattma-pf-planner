@@ -86,6 +86,10 @@ export const GrowthProfileSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('increasing'), rate: z.number(), changePerYear: z.number().default(0.005) }),
   z.object({ type: z.literal('decreasing'), rate: z.number(), changePerYear: z.number().default(0.005) }),
+  // Non-recurring: no growth formula is applied. For income/expense accounts this makes the
+  // account a container whose value comes from events targeting it in a given year, rather than
+  // from an ongoing projection. The value does not carry forward into later years.
+  z.object({ type: z.literal('none') }),
 ]);
 export type GrowthProfile = z.infer<typeof GrowthProfileSchema>;
 

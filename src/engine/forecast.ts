@@ -131,6 +131,16 @@ export interface ForecastInput {
 }
 
 /**
+ * A non-recurring income/expense account is a container for one-off events rather than an
+ * ongoing, growing flow. Its value for a year is the sum of events targeting it, and it does
+ * not carry forward.
+ */
+function isNonRecurringFlowAccount(account: Account): boolean {
+  return (account.type === 'income' || account.type === 'expense')
+    && account.growthProfile.type === 'none';
+}
+
+/**
  * Transaction ordering per year:
  * 1. Carry opening balances (from previous year's closing)
  * 2. Account lifecycle moves (sell/transfer from endBehavior) - makes proceeds available
@@ -187,6 +197,18 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
     let totalExpenses = 0;
 
     const yearEvents = events.filter((e) => e.year === year);
+
+    // Sum of income/expense events targeting each account this year.
+    // Non-recurring income/expense accounts read their value from here.
+    const eventTotalsByAccount = new Map<string, number>();
+    for (const ev of yearEvents) {
+      if (!ev.affectedAccountId) continue;
+      if (ev.type !== 'income' && ev.type !== 'expense') continue;
+      eventTotalsByAccount.set(
+        ev.affectedAccountId,
+        (eventTotalsByAccount.get(ev.affectedAccountId) ?? 0) + ev.amount,
+      );
+    }
     const pendingCgtEvents: PendingCgtEvent[] = [];
     const accountResults = new Map<string, AccountYearResult>();
     
@@ -620,6 +642,12 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
       if (event.type === 'superContribution') continue;
       
       if (event.affectedAccountId) {
+        const eventTarget = accounts.find(a => a.id === event.affectedAccountId);
+        // Non-recurring income/expense accounts take their value from eventTotalsByAccount and
+        // emit their own cash leg via fundedByAccountId / depositsToAccountId. Emitting here too
+        // would double count, and crediting an expense account drives it negative.
+        if (eventTarget && isNonRecurringFlowAccount(eventTarget)) continue;
+
         if (event.type === 'income' || event.type === 'assetChange') {
           emit({
             debitAccountId: event.affectedAccountId,
@@ -681,7 +709,9 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
       
       if (account.type === 'income') {
         let projectedValue = 0;
-        if (account.basedOnAccountId && account.basedOnPercentage !== undefined) {
+        if (isNonRecurringFlowAccount(account)) {
+          projectedValue = eventTotalsByAccount.get(account.id) ?? 0;
+        } else if (account.basedOnAccountId && account.basedOnPercentage !== undefined) {
           const refAccount = accounts.find(a => a.id === account.basedOnAccountId);
           if (refAccount && isAccountActive(refAccount, year, persons)) {
             let refValue = 0;
@@ -818,7 +848,10 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
           grownBaseValue = balanceForGrowth;
         }
         
-        const expenseResult = calculateExpenseValue(account, year, grownBaseValue, openingValues, accountStartYear, accounts, persons);
+        const nonRecurring = isNonRecurringFlowAccount(account);
+        const expenseResult = nonRecurring
+          ? { value: eventTotalsByAccount.get(account.id) ?? 0, isPeriodicOffYear: false }
+          : calculateExpenseValue(account, year, grownBaseValue, openingValues, accountStartYear, accounts, persons);
         
         if (account.fundedByAccountId && expenseResult.value > 0) {
           emit({
@@ -833,7 +866,8 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
         }
         
         totalExpenses += expenseResult.value;
-        priorYearInflows.set(account.id, expenseResult.value);
+        // Non-recurring accounts must not carry into the following year.
+        priorYearInflows.set(account.id, nonRecurring ? 0 : expenseResult.value);
       } else if (account.type === 'asset' && account.fundedByAccountId && isFirstActiveYear && account.initialValue > 0) {
         emit({
           debitAccountId: account.id,
@@ -1622,8 +1656,11 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
           }
         } else {
           // Calculate income value
+          const nonRecurring = isNonRecurringFlowAccount(account);
           let projectedValue = 0;
-          if (account.basedOnAccountId && account.basedOnPercentage !== undefined) {
+          if (nonRecurring) {
+            projectedValue = eventTotalsByAccount.get(account.id) ?? 0;
+          } else if (account.basedOnAccountId && account.basedOnPercentage !== undefined) {
             const refAccount = accounts.find(a => a.id === account.basedOnAccountId);
             if (refAccount && isAccountActive(refAccount, year, persons)) {
               let refValue = 0;
@@ -1652,9 +1689,10 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
               projectedValue = projectAccountValue(account, year, priorInflows, resolvedAssumptions, yearsSinceStart, epochGrowthOverride);
             }
           }
-          result.endValue = projectedValue + result.endValue;
+          // Non-recurring accounts do not accumulate across years.
+          result.endValue = nonRecurring ? projectedValue : projectedValue + result.endValue;
           // Note: totalIncome already incremented in Pass 3 for active accounts
-          priorYearInflows.set(account.id, projectedValue);
+          priorYearInflows.set(account.id, nonRecurring ? 0 : projectedValue);
         }
       } else if (account.type === 'expense') {
         if (!isActive && !isLifecycleEnding) {
@@ -1693,10 +1731,13 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
             grownBaseValue = balanceForGrowth;
           }
           
-          const expenseResult = calculateExpenseValue(account, year, grownBaseValue, openingValues, accountStartYear, accounts, persons);
+          const nonRecurring = isNonRecurringFlowAccount(account);
+          const expenseResult = nonRecurring
+            ? { value: eventTotalsByAccount.get(account.id) ?? 0, isPeriodicOffYear: false }
+            : calculateExpenseValue(account, year, grownBaseValue, openingValues, accountStartYear, accounts, persons);
           result.endValue = expenseResult.value;
           // Note: totalExpenses already incremented in Pass 3 for active accounts
-          priorYearInflows.set(account.id, expenseResult.value);
+          priorYearInflows.set(account.id, nonRecurring ? 0 : expenseResult.value);
         }
       } else if (!isActive && !isLifecycleEnding) {
         // For inactive assets/liabilities, apply endBehavior
