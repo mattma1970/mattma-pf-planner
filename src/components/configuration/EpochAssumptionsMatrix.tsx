@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { Fragment, useState, useEffect } from 'react';
 import { Button } from '../ui';
 import type { Epoch, Account, Assumptions } from '../../schemas';
 import { DEFAULT_EPOCH_COLORS } from '../../schemas/epoch';
@@ -130,10 +130,11 @@ export function EpochAssumptionsMatrix({
     return epoch?.globalAssumptions?.[key] !== undefined;
   };
 
-  const getAccountFieldValue = (_epochId: string, accountId: string, field: AccountField): number | undefined => {
+  /** The account's own configured value - the fallback when no epoch overrides it. */
+  const getAccountDefaultValue = (accountId: string, field: AccountField): number | undefined => {
     const account = accounts.find(a => a.id === accountId);
     if (!account) return undefined;
-    
+
     if (field === 'growthRate') {
       return getGrowthParamFromProfile(account);
     } else if (field === 'returnRate') {
@@ -142,8 +143,30 @@ export function EpochAssumptionsMatrix({
     return undefined;
   };
 
-  const isAccountFieldOverridden = (): boolean => {
-    return false;
+  /**
+   * Resolve the value the engine will actually use for this epoch: the epoch's own
+   * override, else the most recent earlier epoch that overrides it, else the account
+   * default. Mirrors getAccountAssumptionForEpoch() in engine/forecast.ts so the grid
+   * never displays something the forecast would not use.
+   */
+  const getAccountFieldValue = (epochId: string, accountId: string, field: AccountField): number | undefined => {
+    const own = epochs.find(e => e.id === epochId)?.accountAssumptions?.[accountId]?.[field];
+    if (own !== undefined) return own;
+
+    const epochIndex = sortedEpochs.findIndex(e => e.id === epochId);
+    if (epochIndex > 0) {
+      for (let i = epochIndex - 1; i >= 0; i--) {
+        const prev = sortedEpochs[i].accountAssumptions?.[accountId]?.[field];
+        if (prev !== undefined) return prev;
+      }
+    }
+
+    return getAccountDefaultValue(accountId, field);
+  };
+
+  /** True only when this epoch sets its own value; an inherited value is not an override here. */
+  const isAccountFieldOverridden = (epochId: string, accountId: string, field: AccountField): boolean => {
+    return epochs.find(e => e.id === epochId)?.accountAssumptions?.[accountId]?.[field] !== undefined;
   };
 
   const handleCellClick = (epochId: string, rowKey: string, field: 'global' | AccountField, currentValue: number | undefined) => {
@@ -158,6 +181,13 @@ export function EpochAssumptionsMatrix({
     const newValue = parsePercent(editValue);
     const epoch = epochs.find(e => e.id === epochId);
     if (!epoch) return;
+
+    // An empty or unparseable entry means "no override". Clear it rather than storing
+    // undefined, which would leave a dead key behind in the saved epoch.
+    if (newValue === undefined) {
+      await handleCellClear();
+      return;
+    }
 
     if (field === 'global') {
       const key = rowKey as GlobalKey;
@@ -310,8 +340,8 @@ export function EpochAssumptionsMatrix({
           </td>
         </tr>
         {groupAccounts.map(account => (
-          <>
-            <tr key={`${account.id}-growth`} className="border-t border-gray-100">
+          <Fragment key={account.id}>
+            <tr className="border-t border-gray-100">
               <td className="px-3 py-2 text-sm text-gray-700">
                 {account.name}
                 <span className="text-xs text-gray-400 ml-1">({getGrowthFormulaLabel(account)})</span>
@@ -323,8 +353,7 @@ export function EpochAssumptionsMatrix({
                     account.id,
                     'growthRate',
                     getAccountFieldValue(epoch.id, account.id, 'growthRate'),
-                    isAccountFieldOverridden(),
-                    true
+                    isAccountFieldOverridden(epoch.id, account.id, 'growthRate')
                   )}
                 </td>
               ))}
@@ -341,14 +370,13 @@ export function EpochAssumptionsMatrix({
                       account.id,
                       'returnRate',
                       getAccountFieldValue(epoch.id, account.id, 'returnRate'),
-                      isAccountFieldOverridden(),
-                      true
+                      isAccountFieldOverridden(epoch.id, account.id, 'returnRate')
                     )}
                   </td>
                 ))}
               </tr>
             )}
-          </>
+          </Fragment>
         ))}
       </>
     );

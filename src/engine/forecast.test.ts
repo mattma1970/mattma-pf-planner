@@ -1072,6 +1072,7 @@ describe('calculateForecast', () => {
         growthProfile: { type: 'fixed', rate: 0 },
         interestRate: 0.06,
         paymentType: 'interestOnly',
+        interestTreatment: 'capitalise',
         fundedByAccountId: bankAccount.id,
       });
 
@@ -1091,9 +1092,11 @@ describe('calculateForecast', () => {
       
       expect(mortResult.growth).toBe(30000);
       expect(mortResult.endValue).toBe(530000);
-      
-      expect(bankResult.withdrawals).toBe(30000);
-      expect(bankResult.endValue).toBe(70000);
+
+      // Capitalised interest stays inside the loan. Nothing is drawn from the bank, so the
+      // same interest is not charged a second time against cash.
+      expect(bankResult.withdrawals).toBe(0);
+      expect(bankResult.endValue).toBe(100000);
     });
 
     it('reduces principal with P&I payments', () => {
@@ -1227,7 +1230,8 @@ describe('calculateForecast', () => {
       
       expect(mortResult.growth).toBe(6000);
 
-      expect(bankResult.withdrawals).toBe(6000);
+      // Capitalised: only the principal repayment leaves the bank, not the interest too.
+      expect(bankResult.withdrawals).toBe(0);
       expect(bankResult.transfers).toBe(-100000);
 
       expect(mortResult.endValue).toBe(206000);
@@ -1251,6 +1255,7 @@ describe('calculateForecast', () => {
         interestRate: 0.05,
         paymentType: 'principalAndInterest',
         annualPayment: 30000,
+        interestTreatment: 'expense',
         fundedByAccountId: bankAccount.id,
       });
 
@@ -1268,13 +1273,15 @@ describe('calculateForecast', () => {
       const mortResult = result.years[0].accounts.find(a => a.accountId === mortgage.id)!;
       const bankResult = result.years[0].accounts.find(a => a.accountId === bankAccount.id)!;
       
-      expect(mortResult.growth).toBe(5000);
+      // Expensed: the 30,000 payment splits into 5,000 interest (serviced from cash) and
+      // 25,000 principal (reduces the balance). Interest does not also capitalise.
+      expect(mortResult.growth).toBe(0);
       expect(mortResult.transfers).toBe(25000);
 
       expect(bankResult.withdrawals).toBe(5000);
       expect(bankResult.transfers).toBe(-25000);
 
-      expect(mortResult.endValue).toBe(80000);
+      expect(mortResult.endValue).toBe(75000);
       expect(bankResult.endValue).toBe(170000);
     });
 
@@ -1295,6 +1302,7 @@ describe('calculateForecast', () => {
         growthProfile: { type: 'fixed', rate: 0.03 },
         interestRate: 0.06,
         paymentType: 'interestOnly',
+        interestTreatment: 'capitalise',
         fundedByAccountId: bankAccount.id,
       });
 
@@ -1312,9 +1320,9 @@ describe('calculateForecast', () => {
       const mortResult = result.years[0].accounts.find(a => a.accountId === mortgage.id)!;
       const bankResult = result.years[0].accounts.find(a => a.accountId === bankAccount.id)!;
       
+      // 6% interestRate drives the growth, not the 3% growthProfile.
       expect(mortResult.growth).toBe(6000);
-      
-      expect(bankResult.withdrawals).toBe(6000);
+      expect(bankResult.withdrawals).toBe(0);
       
       expect(mortResult.endValue).toBe(106000);
     });
@@ -5367,6 +5375,344 @@ const result = calculateForecast({
         expect(y.totalExpenses).toBe(0);
         expect(y.accounts.find((a) => a.accountId === exp.id)?.endValue).toBe(0);
       }
+    });
+  });
+  describe('liability interest treatment', () => {
+    const BANK = 'bank1111-1111-1111-111111111111';
+    const LOAN = 'loan1111-1111-1111-111111111111';
+    const INTEREST_EXP = 'intexp1111-1111-1111-111111111111';
+
+    const makeBank = () =>
+      createTestAccount({
+        id: BANK,
+        name: 'Bank',
+        type: 'asset',
+        initialValue: 500000,
+        growthProfile: { type: 'fixed', rate: 0 },
+        liquidityType: 'liquid',
+      });
+
+    const makeLoan = (extra: Record<string, unknown> = {}) =>
+      createTestAccount({
+        id: LOAN,
+        name: 'Mortgage',
+        type: 'liability',
+        initialValue: 100000,
+        growthProfile: { type: 'fixed', rate: 0 },
+        interestRate: 0.06,
+        interestBalanceMethod: 'opening',
+        ...extra,
+      });
+
+    const run = (accounts: ReturnType<typeof createTestAccount>[]) =>
+      calculateForecast({
+        accounts,
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [],
+        persons: [],
+        settings: testSettings,
+        startYear: 2026,
+        endYear: 2028,
+      });
+
+    it('capitalises interest into the balance and pays no cash', () => {
+      const result = run([makeBank(), makeLoan({ interestTreatment: 'capitalise', fundedByAccountId: BANK })]);
+
+      // 2026: 100,000 x 6% = 6,000 rolls into the balance. Nothing leaves the bank.
+      const y2026 = result.years.find((yr) => yr.year === 2026)!;
+      const loan26 = y2026.accounts.find((a) => a.accountId === LOAN)!;
+      expect(loan26.growth).toBeCloseTo(6000, 6);
+      expect(loan26.endValue).toBeCloseTo(106000, 6);
+      expect(y2026.accounts.find((a) => a.accountId === BANK)!.endValue).toBe(500000);
+
+      // 2027: interest compounds on the grown balance (106,000 x 6% = 6,360).
+      const y2027 = result.years.find((yr) => yr.year === 2027)!;
+      expect(y2027.accounts.find((a) => a.accountId === LOAN)!.growth).toBeCloseTo(6360, 6);
+      expect(y2027.accounts.find((a) => a.accountId === BANK)!.endValue).toBe(500000);
+    });
+
+    it('expenses interest from the funding account and leaves the balance flat', () => {
+      const result = run([makeBank(), makeLoan({ interestTreatment: 'expense', fundedByAccountId: BANK, paymentType: 'interestOnly' })]);
+
+      // Each year the bank services 6% of the (flat) balance; the balance never grows.
+      const y2026 = result.years.find((yr) => yr.year === 2026)!;
+      const loan26 = y2026.accounts.find((a) => a.accountId === LOAN)!;
+      expect(loan26.growth).toBe(0);
+      expect(loan26.endValue).toBeCloseTo(100000, 6);
+      expect(y2026.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(494000, 6);
+
+      const y2027 = result.years.find((yr) => yr.year === 2027)!;
+      expect(y2027.accounts.find((a) => a.accountId === LOAN)!.endValue).toBeCloseTo(100000, 6);
+      expect(y2027.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(488000, 6);
+    });
+
+    it('never charges the same interest twice', () => {
+      const cap = run([makeBank(), makeLoan({ interestTreatment: 'capitalise', fundedByAccountId: BANK })]);
+      const exp = run([makeBank(), makeLoan({ interestTreatment: 'expense', fundedByAccountId: BANK, paymentType: 'interestOnly' })]);
+
+      const loanCap = cap.years.find((yr) => yr.year === 2027)!.accounts.find((a) => a.accountId === LOAN)!;
+      const bankCap = cap.years.find((yr) => yr.year === 2027)!.accounts.find((a) => a.accountId === BANK)!;
+      const loanExp = exp.years.find((yr) => yr.year === 2027)!.accounts.find((a) => a.accountId === LOAN)!;
+      const bankExp = exp.years.find((yr) => yr.year === 2027)!.accounts.find((a) => a.accountId === BANK)!;
+
+      expect(loanCap.growth).toBeGreaterThan(0);
+      expect(bankCap.endValue).toBe(500000);
+      expect(loanExp.growth).toBe(0);
+      expect(bankExp.endValue).toBeLessThan(500000);
+    });
+
+    it('falls back to capitalising when expense is set but no funding account exists', () => {
+      const result = run([makeBank(), makeLoan({ interestTreatment: 'expense' })]);
+      const loan = result.years.find((yr) => yr.year === 2026)!.accounts.find((a) => a.accountId === LOAN)!;
+      // No funder to service interest from, so it capitalises rather than vanishing.
+      expect(loan.growth).toBeCloseTo(6000, 6);
+      expect(loan.endValue).toBeCloseTo(106000, 6);
+    });
+
+    it('posts expensed interest to the selected expense account', () => {
+      const result = run([
+        makeBank(),
+        makeLoan({
+          interestTreatment: 'expense',
+          fundedByAccountId: BANK,
+          paymentType: 'interestOnly',
+          interestExpenseAccountId: INTEREST_EXP,
+        }),
+        createTestAccount({
+          id: INTEREST_EXP,
+          name: 'Loan Interest',
+          type: 'expense',
+          initialValue: 0,
+          growthProfile: { type: 'none' },
+        }),
+      ]);
+
+      // 2026: 100,000 x 6% = 6,000 lands in the interest expense account and leaves the bank.
+      const y2026 = result.years.find((yr) => yr.year === 2026)!;
+      expect(y2026.accounts.find((a) => a.accountId === INTEREST_EXP)!.endValue).toBeCloseTo(6000, 6);
+      expect(y2026.totalExpenses).toBeCloseTo(6000, 6);
+      expect(y2026.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(494000, 6);
+
+      // 2027: a fresh 6,000 — the expense account is non-recurring, so nothing carries forward.
+      const y2027 = result.years.find((yr) => yr.year === 2027)!;
+      expect(y2027.accounts.find((a) => a.accountId === INTEREST_EXP)!.endValue).toBeCloseTo(6000, 6);
+      expect(y2027.totalExpenses).toBeCloseTo(6000, 6);
+      expect(y2027.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(488000, 6);
+    });
+
+    it('warns when interest is expensed from cash but no expense account is selected', () => {
+      const result = run([makeBank(), makeLoan({ interestTreatment: 'expense', fundedByAccountId: BANK, paymentType: 'interestOnly' })]);
+
+      const y2026 = result.years.find((yr) => yr.year === 2026)!;
+      // Cash still services the interest; it just isn't attributed to any expense account.
+      expect(y2026.accounts.find((a) => a.accountId === BANK)!.endValue).toBeCloseTo(494000, 6);
+      expect(y2026.totalExpenses).toBe(0);
+      expect(y2026.warnings?.some((w) => w.message.includes('no interest expense account'))).toBe(true);
+    });
+  });
+
+  describe('funded-asset warning', () => {
+    it('does not warn for an asset seeded at zero and filled by an event', () => {
+      const proceeds = createTestAccount({
+        id: 'rmpro1111-1111-1111-111111111111',
+        name: 'Reverse Mortgage Proceeds',
+        type: 'asset',
+        initialValue: 0,
+        growthProfile: { type: 'fixed', rate: 0 },
+        fundedByAccountId: 'house1111-1111-1111-111111111111',
+        liquidityType: 'liquid',
+      });
+      const house = createTestAccount({
+        id: 'house1111-1111-1111-111111111111',
+        name: 'House',
+        type: 'asset',
+        initialValue: 0,
+        growthProfile: { type: 'cpiLinked', operation: 'multiply', value: 0.5 },
+      });
+
+      const result = calculateForecast({
+        accounts: [proceeds, house],
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [
+          {
+            id: 'evt1111-1111-1111-1111-111111111111',
+            year: 2027,
+            type: 'assetChange',
+            description: 'Reverse mortgage drawdown',
+            amount: 350000,
+            affectedAccountId: 'rmpro1111-1111-1111-111111111111',
+          },
+        ],
+        persons: [],
+        settings: testSettings,
+        startYear: 2026,
+        endYear: 2028,
+      });
+
+      // The account is filled by an event rather than a purchase, so there is no
+      // 'Fund asset:' entry to look for and no warning should be raised.
+      const fundingWarnings = result.years.flatMap((y) =>
+        (y.warnings ?? []).filter((w) => w.message.includes('no funding transaction was recorded')),
+      );
+      expect(fundingWarnings).toHaveLength(0);
+    });
+
+    it('still warns when a zero-value asset has no opening balance and no events', () => {
+      const orphan = createTestAccount({
+        id: 'orphan1111-1111-1111-111111111111',
+        name: 'Orphan Asset',
+        type: 'asset',
+        initialValue: 0,
+        growthProfile: { type: 'fixed', rate: 0 },
+        fundedByAccountId: 'bank2222-2222-2222-2222-222222222222',
+        liquidityType: 'liquid',
+      });
+      const bank = createTestAccount({
+        id: 'bank2222-2222-2222-2222-222222222222',
+        name: 'Bank',
+        type: 'asset',
+        initialValue: 100000,
+        growthProfile: { type: 'fixed', rate: 0 },
+      });
+
+      const result = calculateForecast({
+        accounts: [orphan, bank],
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [],
+        persons: [],
+        settings: testSettings,
+        startYear: 2026,
+        endYear: 2027,
+      });
+
+      // Nothing funds it at all — that is a genuine gap and should still be reported.
+      const fundingWarnings = result.years.flatMap((y) =>
+        (y.warnings ?? []).filter((w) => w.message.includes('no funding transaction was recorded')),
+      );
+      expect(fundingWarnings.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('liability as an auto-topup source', () => {
+    const bank = () => createTestAccount({
+      id: 'tb-bank-1111-1111-1111-111111111111',
+      name: 'Bank',
+      type: 'asset',
+      initialValue: 10000,
+      growthProfile: { type: 'fixed', rate: 0 },
+      // Threshold sits above the opening balance so the top-up path is exercised.
+      autoTopup: { enabled: true, threshold: 40000, targetBalance: 50000, fromAccountIds: [] },
+    });
+    const savings = () => createTestAccount({
+      id: 'tb-sav-1111-1111-1111-111111111111',
+      name: 'Savings',
+      type: 'asset',
+      initialValue: 5000,
+      growthProfile: { type: 'fixed', rate: 0 },
+    });
+    const facility = (extra: Record<string, unknown> = {}) => createTestAccount({
+      id: 'tb-rm-1111-1111-1111-111111111111',
+      name: 'Reverse Mortgage',
+      type: 'liability',
+      initialValue: 0,
+      growthProfile: { type: 'fixed', rate: 0 },
+      interestRate: 0,
+      ...extra,
+    });
+
+    const run = (accounts: ReturnType<typeof createTestAccount>[], fromAccountIds: string[]) => {
+      const b = bank();
+      b.autoTopup = { enabled: true, threshold: 40000, targetBalance: 50000, fromAccountIds };
+      return calculateForecast({
+        accounts: [b, ...accounts],
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [],
+        persons: [],
+        settings: testSettings,
+        startYear: 2025,
+        endYear: 2025,
+      });
+    };
+
+    it('draws from a zero-balance liability alongside other sources', () => {
+      // Regression: a zero-balance liability was clamped to its balance and contributed
+      // nothing, leaving the bank below target.
+      const r = run([savings(), facility()], [
+        'tb-sav-1111-1111-1111-111111111111',
+        'tb-rm-1111-1111-1111-111111111111',
+      ]);
+      const y = r.years[0];
+      const b = y.accounts.find((a) => a.accountId === 'tb-bank-1111-1111-1111-111111111111')!;
+      const rm = y.accounts.find((a) => a.accountId === 'tb-rm-1111-1111-1111-111111111111')!;
+
+      expect(b.endValue).toBeCloseTo(50000, 6);
+      // Savings covers 5,000; the liability covers the remaining 35,000.
+      expect(rm.endValue).toBeCloseTo(35000, 6);
+    });
+
+    it('respects a credit limit', () => {
+      const r = run([facility({ creditLimit: 20000 })], [
+        'tb-rm-1111-1111-1111-111111111111',
+      ]);
+      const y = r.years[0];
+      const rm = y.accounts.find((a) => a.accountId === 'tb-rm-1111-1111-1111-111111111111')!;
+      const b = y.accounts.find((a) => a.accountId === 'tb-bank-1111-1111-1111-111111111111')!;
+
+      expect(rm.endValue).toBeCloseTo(20000, 6);
+      expect(b.endValue).toBeLessThan(50000);
+    });
+
+    it('is unlimited when no credit limit is set', () => {
+      const r = run([facility()], ['tb-rm-1111-1111-1111-111111111111']);
+      const y = r.years[0];
+      const rm = y.accounts.find((a) => a.accountId === 'tb-rm-1111-1111-1111-111111111111')!;
+      const b = y.accounts.find((a) => a.accountId === 'tb-bank-1111-1111-1111-111111111111')!;
+
+      expect(b.endValue).toBeCloseTo(50000, 6);
+      expect(rm.endValue).toBeCloseTo(40000, 6);
+    });
+  });
+
+  describe('opening balance anchoring', () => {
+    it('anchors initialValue to the forecast start year and rolls it forward', () => {
+      const bank = createTestAccount({
+        id: 'anchor-bank-1111-1111-1111-111111111111',
+        name: 'Bank',
+        type: 'asset',
+        initialValue: 100,
+        growthProfile: { type: 'fixed', rate: 0.1 },
+        liquidityType: 'liquid',
+      });
+
+      const result = calculateForecast({
+        accounts: [bank],
+        assumptions: { cpi: { baseValue: 0 } },
+        epochs: [
+          { id: 'epoch-1111-1111-1111-111111111111', name: 'Default', startYear: 2020, endYear: 2100, order: 0 },
+        ],
+        events: [],
+        persons: [],
+        settings: { ...defaultSettings },
+        startYear: 2026,
+        endYear: 2027,
+      });
+
+      const y2026 = result.years.find((y) => y.year === 2026)!;
+      const y2027 = result.years.find((y) => y.year === 2027)!;
+      const b2026 = y2026.accounts.find((a) => a.accountId === bank.id)!;
+      const b2027 = y2027.accounts.find((a) => a.accountId === bank.id)!;
+
+      // $100 is the balance at the START of the pinned forecast year (2026),
+      // not re-anchored to whatever year the system clock reports.
+      expect(b2026.startValue).toBeCloseTo(100, 6);
+      expect(b2026.endValue).toBeCloseTo(110, 6);
+      // 2027 opens with 2026's closing balance — the opening rolled forward with growth.
+      expect(b2027.startValue).toBeCloseTo(110, 6);
+      expect(b2027.endValue).toBeCloseTo(121, 6);
     });
   });
 });

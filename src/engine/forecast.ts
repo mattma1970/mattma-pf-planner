@@ -1002,114 +1002,8 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
             sourceAccountName: account.name,
           });
         }
-      } else if (account.type === 'liability') {
-        const payoffInfo = liabilityPayoffs.get(account.id);
-        if (payoffInfo) continue;
-        
-        if (result.endValue <= 0) continue;
-        
-        const interestRate = account.interestRate ?? 0;
-        const balanceMethod = account.interestBalanceMethod ?? 'average';
-        let balanceForInterest: number;
-        
-        switch (balanceMethod) {
-          case 'opening':
-            balanceForInterest = result.startValue;
-            break;
-          case 'closing':
-            balanceForInterest = result.endValue;
-            break;
-          case 'average':
-          default:
-            balanceForInterest = (result.startValue + result.endValue) / 2;
-            break;
-        }
-        
-        let effectiveBalance = balanceForInterest;
-        if (account.offsetAccountId) {
-          const offsetResult = accountResults.get(account.offsetAccountId);
-          if (offsetResult) {
-            const offsetBalance = Math.max(0, offsetResult.endValue);
-            effectiveBalance = Math.max(0, balanceForInterest - offsetBalance);
-          }
-        }
-        
-        const interestAmount = effectiveBalance * interestRate;
-        
-        let paymentAmount = account.annualPayment ?? 0;
-        
-        if (account.calculatePayment && account.endCondition) {
-          const owner = persons.find(p => p.id === account.owner);
-          let endYear: number;
-          if (account.endCondition.type === 'year') {
-            endYear = account.endCondition.year;
-          } else if (account.endCondition.type === 'age' && owner) {
-            endYear = owner.birthYear + account.endCondition.age;
-          } else {
-            endYear = year + 30;
-          }
-          
-          const yearsRemaining = Math.max(1, endYear - year + 1);
-          
-          if (interestRate > 0 && effectiveBalance > 0) {
-            const principalToPay = result.endValue;
-            const principalPaymentPerYear = principalToPay / yearsRemaining;
-            paymentAmount = principalPaymentPerYear + interestAmount;
-          } else if (interestRate > 0) {
-            paymentAmount = result.endValue / yearsRemaining;
-          } else {
-            paymentAmount = result.endValue / yearsRemaining;
-          }
-        }
-        
-        if (account.paymentType === 'interestOnly') {
-          paymentAmount = interestAmount;
-        }
-        
-        const maxPayment = result.endValue + interestAmount;
-        paymentAmount = Math.min(paymentAmount, maxPayment);
-        
-        const principalReduction = account.paymentType === 'interestOnly'
-          ? 0
-          : Math.max(0, paymentAmount - interestAmount);
-        
-        if (interestAmount !== 0) {
-          emit({
-            debitAccountId: EQUITY_ACCOUNT_ID,
-            creditAccountId: account.id,
-            amount: interestAmount,
-            label: `Interest: ${account.name}`,
-            kind: 'growth',
-            sourceAccountId: account.id,
-            sourceAccountName: account.name,
-          });
-        }
-        
-        if (account.fundedByAccountId && paymentAmount > 0) {
-          if (interestAmount > 0) {
-            emit({
-              debitAccountId: EQUITY_ACCOUNT_ID,
-              creditAccountId: account.fundedByAccountId,
-              amount: interestAmount,
-              label: `Interest: ${account.name}`,
-              kind: 'externalOut',
-              sourceAccountId: account.id,
-              sourceAccountName: account.name,
-            });
-          }
-          if (principalReduction > 0) {
-            emit({
-              debitAccountId: account.id,
-              creditAccountId: account.fundedByAccountId,
-              amount: principalReduction,
-              label: `Principal: ${account.name}`,
-              kind: 'internalTransfer',
-              sourceAccountId: account.id,
-              sourceAccountName: account.name,
-            });
-          }
-        }
       }
+
     }
 
     // ===========================================
@@ -1802,59 +1696,240 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
     // ===========================================
     // PASS 8: Auto-topup (after deferred entries and income forwarding)
     // ===========================================
-    for (const account of accounts) {
-      if (account.type !== 'asset' || !account.autoTopup?.enabled) continue;
+    const applyAutoTopups = () => {
+      for (const account of accounts) {
+        if (account.type !== 'asset' || !account.autoTopup?.enabled) continue;
       
-      const result = accountResults.get(account.id);
-      if (!result) continue;
+        const result = accountResults.get(account.id);
+        if (!result) continue;
       
-      const threshold = account.autoTopup.threshold ?? 0;
+        const threshold = account.autoTopup.threshold ?? 0;
       
-      if (result.endValue < threshold) {
-        const targetBalance = account.autoTopup.targetBalance ?? threshold;
-        const topupAmount = targetBalance - result.endValue;
+        if (result.endValue < threshold) {
+          const targetBalance = account.autoTopup.targetBalance ?? threshold;
+          const topupAmount = targetBalance - result.endValue;
         
-        if (topupAmount <= 0) continue;
+          if (topupAmount <= 0) continue;
         
-        const sourceAccountIds = account.autoTopup.fromAccountIds ?? [];
-        let remainingTopup = topupAmount;
+          const sourceAccountIds = account.autoTopup.fromAccountIds ?? [];
+          let remainingTopup = topupAmount;
         
-        for (const sourceAccountId of sourceAccountIds) {
-          if (remainingTopup <= 0) break;
+          for (const sourceAccountId of sourceAccountIds) {
+            if (remainingTopup <= 0) break;
           
-          const sourceResult = accountResults.get(sourceAccountId);
-          const sourceAccount = accounts.find(a => a.id === sourceAccountId);
-          if (!sourceResult || !sourceAccount) continue;
-          if (sourceAccount.type === 'income' || sourceAccount.type === 'expense') continue;
+            const sourceResult = accountResults.get(sourceAccountId);
+            const sourceAccount = accounts.find(a => a.id === sourceAccountId);
+            if (!sourceResult || !sourceAccount) continue;
+            if (sourceAccount.type === 'income' || sourceAccount.type === 'expense') continue;
           
-          const availableBalance = sourceResult.endValue;
-          let drawAmount: number;
+            // For an asset the balance is what can be drawn. For a liability it is not: a
+            // zero-balance reverse mortgage still has capacity to borrow, so clamping on the
+            // current balance would contribute nothing. Use unused credit capacity instead,
+            // falling back to unbounded when no limit is set.
+            const isLiabilitySource = sourceAccount.type === 'liability';
           
-          if (sourceAccountIds.length === 1) {
-            drawAmount = remainingTopup;
-          } else {
-            drawAmount = Math.min(remainingTopup, availableBalance);
-          }
+            const availableBalance = isLiabilitySource
+              ? (sourceAccount.creditLimit != null
+                  ? Math.max(0, sourceAccount.creditLimit - sourceResult.endValue)
+                  : Infinity)
+              : sourceResult.endValue;
           
-          if (drawAmount > 0) {
-            emit({
-              debitAccountId: account.id,
-              creditAccountId: sourceAccountId,
-              amount: drawAmount,
-              label: `Auto top-up to: ${account.name}`,
-              kind: 'internalTransfer',
-              sourceAccountId: account.id,
-              sourceAccountName: account.name,
-            });
+            // Assets keep their existing rules: a lone source may be drawn past zero, but with
+            // several sources each is capped at its own balance. Liabilities are always capped
+            // at the capacity remaining under their credit limit.
+            const drawAmount = isLiabilitySource || sourceAccountIds.length > 1
+              ? Math.min(remainingTopup, availableBalance)
+              : remainingTopup;
+          
+            if (drawAmount > 0) {
+              emit({
+                debitAccountId: account.id,
+                creditAccountId: sourceAccountId,
+                amount: drawAmount,
+                label: `Auto top-up to: ${account.name}`,
+                kind: 'internalTransfer',
+                sourceAccountId: account.id,
+                sourceAccountName: account.name,
+              });
             
-            result.autoTopupApplied = true;
-            sourceResult.autoTopupApplied = true;
+              result.autoTopupApplied = true;
+              sourceResult.autoTopupApplied = true;
             
-            remainingTopup -= drawAmount;
+              remainingTopup -= drawAmount;
+            }
           }
         }
       }
-    }
+    };
+
+    applyAutoTopups();
+
+    
+    // ===========================================
+    // PASS 9: Liability interest & payments (after auto-topup)
+    // ===========================================
+    // Runs after the top-up so interest is charged on the balance that includes this
+    // year's draws onto the liability. Previously this ran in PASS 5 -- before the
+    // top-up -- so a draw in year N only started earning interest in year N+1.
+    for (const account of accounts) {
+      if (account.type !== 'liability') continue;
+      const isActive = isAccountActive(account, year, persons);
+      const isLifecycleEnding = lifecycleTransfers.some(t => t.sourceId === account.id);
+      if (!isActive || isLifecycleEnding) continue;
+      const result = accountResults.get(account.id);
+      if (!result) continue;
+      
+
+      const payoffInfo = liabilityPayoffs.get(account.id);
+      if (payoffInfo) continue;
+      
+      if (result.endValue <= 0) continue;
+      
+      const interestRate = account.interestRate ?? 0;
+      const balanceMethod = account.interestBalanceMethod ?? 'average';
+      let balanceForInterest: number;
+      
+      switch (balanceMethod) {
+        case 'opening':
+          balanceForInterest = result.startValue;
+          break;
+        case 'closing':
+          balanceForInterest = result.endValue;
+          break;
+        case 'average':
+        default:
+          balanceForInterest = (result.startValue + result.endValue) / 2;
+          break;
+      }
+      
+      let effectiveBalance = balanceForInterest;
+      if (account.offsetAccountId) {
+        const offsetResult = accountResults.get(account.offsetAccountId);
+        if (offsetResult) {
+          const offsetBalance = Math.max(0, offsetResult.endValue);
+          effectiveBalance = Math.max(0, balanceForInterest - offsetBalance);
+        }
+      }
+      
+      const interestAmount = effectiveBalance * interestRate;
+      
+      // 'capitalise' rolls interest into the balance (nothing leaves the plan). 'expense'
+      // services it from the funding account instead. With no funding account there is
+      // nowhere to service interest from, so it falls back to capitalising.
+      const interestTreatment = account.interestTreatment ?? 'capitalise';
+      const capitaliseInterest = interestTreatment === 'capitalise' || !account.fundedByAccountId;
+
+      // When interest is expensed from cash it must land in a user-selected expense account so it
+      // appears in the expense breakdown. Warn about configurations that would leave it unattributed.
+      if (interestTreatment === 'expense' && !capitaliseInterest) {
+        if (!account.interestExpenseAccountId) {
+          yearWarnings.push({
+            type: 'other',
+            severity: 'warning',
+            message: `${account.name} expenses interest from its 'Payments From' account but no interest expense account is selected. The interest will reduce cash without appearing in your expense breakdown.`,
+            accountId: account.id,
+          });
+        } else {
+          const interestTarget = accounts.find((a) => a.id === account.interestExpenseAccountId);
+          if (!interestTarget || interestTarget.type !== 'expense') {
+            yearWarnings.push({
+              type: 'other',
+              severity: 'warning',
+              message: `${account.name} targets a missing or non-expense account for its expensed interest. The interest will not appear in your expense breakdown.`,
+              accountId: account.id,
+            });
+          }
+        }
+      }
+      
+      let paymentAmount = account.annualPayment ?? 0;
+      
+      if (account.calculatePayment && account.endCondition) {
+        const owner = persons.find(p => p.id === account.owner);
+        let endYear: number;
+        if (account.endCondition.type === 'year') {
+          endYear = account.endCondition.year;
+        } else if (account.endCondition.type === 'age' && owner) {
+          endYear = owner.birthYear + account.endCondition.age;
+        } else {
+          endYear = year + 30;
+        }
+        
+        const yearsRemaining = Math.max(1, endYear - year + 1);
+        
+        if (interestRate > 0 && effectiveBalance > 0) {
+          const principalToPay = result.endValue;
+          const principalPaymentPerYear = principalToPay / yearsRemaining;
+          paymentAmount = principalPaymentPerYear + interestAmount;
+        } else if (interestRate > 0) {
+          paymentAmount = result.endValue / yearsRemaining;
+        } else {
+          paymentAmount = result.endValue / yearsRemaining;
+        }
+      }
+      
+      if (account.paymentType === 'interestOnly') {
+        paymentAmount = interestAmount;
+      }
+      
+      const maxPayment = result.endValue + interestAmount;
+      paymentAmount = Math.min(paymentAmount, maxPayment);
+      
+      const principalReduction = account.paymentType === 'interestOnly'
+        ? 0
+        : Math.max(0, paymentAmount - interestAmount);
+      
+      if (interestAmount !== 0 && capitaliseInterest) {
+        emit({
+          debitAccountId: EQUITY_ACCOUNT_ID,
+          creditAccountId: account.id,
+          amount: interestAmount,
+          label: `Interest: ${account.name}`,
+          kind: 'growth',
+          sourceAccountId: account.id,
+          sourceAccountName: account.name,
+        });
+      }
+      
+      if (account.fundedByAccountId && paymentAmount > 0) {
+        if (interestAmount > 0 && !capitaliseInterest) {
+          emit({
+            debitAccountId: EQUITY_ACCOUNT_ID,
+            creditAccountId: account.fundedByAccountId,
+            amount: interestAmount,
+            label: `Interest: ${account.name}`,
+            kind: 'externalOut',
+            sourceAccountId: account.id,
+            sourceAccountName: account.name,
+          });
+          // Attribute the interest to the user-selected expense account so it shows in the
+          // expense breakdown. This pass runs after the endValue pass and after totalExpenses
+          // has been recomputed, so add the interest to the target account's value directly.
+          if (account.interestExpenseAccountId) {
+            const interestTargetResult = accountResults.get(account.interestExpenseAccountId);
+            if (interestTargetResult) {
+              interestTargetResult.endValue += interestAmount;
+              totalExpenses += interestAmount;
+            }
+          }
+        }
+        if (principalReduction > 0) {
+          emit({
+            debitAccountId: account.id,
+            creditAccountId: account.fundedByAccountId,
+            amount: principalReduction,
+            label: `Principal: ${account.name}`,
+            kind: 'internalTransfer',
+            sourceAccountId: account.id,
+            sourceAccountName: account.name,
+          });
+        }
+      }
+        }
+    
+    // Compensating top-up: servicing interest (and any principal) from funding accounts
+    // may have dropped them below target, so restore them once more.
+    applyAutoTopups();
     
     const netPosition = totalIncome - totalExpenses - taxPayable;
     
@@ -1888,20 +1963,27 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
       }
       
       if (account.type === 'asset' && account.fundedByAccountId && accountStartYears.get(account.id) === year) {
-        const fundingResult = accountResults.get(account.fundedByAccountId);
-        if (fundingResult) {
-          const fundedByEntries = (fundingResult.cashflowDetails ?? []).filter(
-            (d) => d.sourceAccountId === account.id && d.description.startsWith('Fund asset:'),
-          );
-          if (fundedByEntries.length === 0) {
-            yearWarnings.push({
-              type: 'other',
-              severity: 'error',
-              message: `${account.name} is funded by ${fundingResult.startValue > 0 ? 'an account' : 'another account'}, but no funding transaction was recorded in ${year}.`,
-              details: `Expected a 'Fund asset: ${account.name}' entry in the funding account's transactions. The \$${account.initialValue.toLocaleString()} purchase may not have been deducted from the funding account.`,
-              accountId: account.id,
-              amount: account.initialValue,
-            });
+        // An asset funded by an opening balance records a 'Fund asset:' entry (see the funding
+        // branch in PASS 3, which requires initialValue > 0). An asset seeded at zero is funded
+        // by events instead and has no purchase to record, so it is only a genuine gap when
+        // there is neither an opening balance nor any event feeding it.
+        const hasFundingEvents = events.some((e) => e.affectedAccountId === account.id);
+        if (account.initialValue > 0 || !hasFundingEvents) {
+          const fundingResult = accountResults.get(account.fundedByAccountId);
+          if (fundingResult) {
+            const fundedByEntries = (fundingResult.cashflowDetails ?? []).filter(
+              (d) => d.sourceAccountId === account.id && d.description.startsWith('Fund asset:'),
+            );
+            if (fundedByEntries.length === 0) {
+              yearWarnings.push({
+                type: 'other',
+                severity: 'error',
+                message: `${account.name} is funded by ${fundingResult.startValue > 0 ? 'an account' : 'another account'}, but no funding transaction was recorded in ${year}.`,
+                details: `Expected a 'Fund asset: ${account.name}' entry in the funding account's transactions. The \$${account.initialValue.toLocaleString()} purchase may not have been deducted from the funding account.`,
+                accountId: account.id,
+                amount: account.initialValue,
+              });
+            }
           }
         }
       }
