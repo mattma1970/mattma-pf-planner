@@ -30,6 +30,7 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
   const [year, setYear] = useState(event?.year?.toString() ?? new Date().getFullYear().toString());
   const [type, setType] = useState<EventType>(event?.type ?? 'income');
   const [description, setDescription] = useState(event?.description ?? '');
+  const [tag, setTag] = useState(event?.tag ?? '');
   const [notes, setNotes] = useState(event?.notes ?? '');
   const [amount, setAmount] = useState(event?.amount?.toString() ?? '0');
   const [affectedAccountId, setAffectedAccountId] = useState(event?.affectedAccountId ?? '');
@@ -139,6 +140,7 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
       data.affectedAccountId = affectedAccountId || undefined;
     }
 
+    data.tag = tag.trim() || undefined;
     data.notes = notes.trim() || undefined;
 
     // Tax settings - always set these to ensure clearing works
@@ -177,6 +179,13 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         required
+      />
+
+      <Input
+        label="Tag"
+        value={tag}
+        onChange={(e) => setTag(e.target.value)}
+        placeholder="e.g. property, travel (optional)"
       />
 
       <NotesField value={notes} onChange={setNotes} />

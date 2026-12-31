@@ -49,6 +49,27 @@ function App() {
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [showEvents, setShowEvents] = useState(false);
+  const [eventSort, setEventSort] = useState<'tag' | 'year'>('tag');
+
+  // Events modal sorting: 'tag' (default) groups by tag alphabetically (case-insensitive)
+  // with year ascending inside each tag; untagged events sort last. 'year' sorts by year only.
+  const sortedEvents = useMemo(() => {
+    const list = [...events];
+    if (eventSort === 'year') {
+      list.sort((a, b) => a.year - b.year);
+    } else {
+      list.sort((a, b) => {
+        const ta = a.tag?.trim();
+        const tb = b.tag?.trim();
+        if (!ta && !tb) return a.year - b.year;
+        if (!ta) return 1;
+        if (!tb) return -1;
+        const cmp = ta.localeCompare(tb, undefined, { sensitivity: 'base' });
+        return cmp !== 0 ? cmp : a.year - b.year;
+      });
+    }
+    return list;
+  }, [events, eventSort]);
   const [showEventHighlights, setShowEventHighlights] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
@@ -209,19 +230,35 @@ function App() {
           />
         )}
       </Modal>
-      <Modal isOpen={showEvents} onClose={() => setShowEvents(false)} title="Events">
+      <Modal isOpen={showEvents} onClose={() => setShowEvents(false)} title="Events" widthClassName="max-w-[40rem]">
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2 text-sm text-gray-600">
+              Sort by
+              <select
+                value={eventSort}
+                onChange={(e) => setEventSort(e.target.value as 'tag' | 'year')}
+                className="px-2 py-1 border border-gray-300 rounded text-sm"
+              >
+                <option value="tag">Tag, then year</option>
+                <option value="year">Year</option>
+              </select>
+            </label>
             <Button onClick={handleAddEvent}>Add Event</Button>
           </div>
           {events.length === 0 ? (
             <p className="text-gray-500 text-center py-4">No events configured</p>
           ) : (
             <div className="space-y-2">
-              {events.map((event) => (
+              {sortedEvents.map((event) => (
                 <div key={event.id} className="flex items-center justify-between p-3 bg-gray-50 rounded">
                   <div>
                     <span className="font-medium">{event.description}</span>
+                    {event.tag && (
+                      <span className="ml-2 inline-block px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-800 align-middle">
+                        {event.tag}
+                      </span>
+                    )}
                     <span className="text-gray-500 ml-2">({event.year})</span>
                     <span className="text-gray-600 ml-2">${event.amount.toLocaleString()}</span>
                     {event.notes && (

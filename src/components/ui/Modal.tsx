@@ -8,6 +8,8 @@ interface ModalProps {
   onClose: () => void;
   title?: string;
   size?: ModalSize;
+  /** Optional Tailwind max-width class that overrides `size` (e.g. 'max-w-[40rem]'). */
+  widthClassName?: string;
   children: ReactNode;
 }
 
@@ -19,7 +21,7 @@ const sizeClasses: Record<ModalSize, string> = {
   full: 'max-w-6xl',
 };
 
-export function Modal({ isOpen, onClose, title, size = 'md', children }: ModalProps) {
+export function Modal({ isOpen, onClose, title, size = 'md', widthClassName, children }: ModalProps) {
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -39,7 +41,7 @@ export function Modal({ isOpen, onClose, title, size = 'md', children }: ModalPr
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="fixed inset-0 bg-black/50" onClick={onClose} />
-      <div className={`relative bg-white rounded-lg shadow-xl ${sizeClasses[size]} w-full mx-4 max-h-[90vh] overflow-auto`}>
+      <div className={`relative bg-white rounded-lg shadow-xl ${widthClassName ?? sizeClasses[size]} w-full mx-4 max-h-[90vh] overflow-auto`}>
         {title && (
           <div className="flex items-center justify-between px-6 py-4 border-b">
             <h2 className="text-lg font-semibold">{title}</h2>
