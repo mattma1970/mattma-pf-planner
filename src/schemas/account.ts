@@ -212,6 +212,7 @@ export const AccountSchema = z.object({
   interestRate: z.number().optional(), // Annual interest rate as decimal (0.065 for 6.5%)
   interestBalanceMethod: z.enum(['opening', 'closing', 'average']).optional(), // Balance method for interest calculation
   interestTreatment: LiabilityInterestTreatmentSchema.optional(), // 'capitalise' (default) rolls interest into the balance; 'expense' services it from the funding account
+  creditLimit: z.number().optional(), // Maximum borrowable balance. Caps auto-topup draws against this liability; unset means unlimited
   paymentType: LiabilityPaymentTypeSchema.optional(),
   annualPayment: z.number().optional(), // Fixed annual payment amount
   calculatePayment: z.boolean().optional(), // Auto-calculate payment to pay off by end date

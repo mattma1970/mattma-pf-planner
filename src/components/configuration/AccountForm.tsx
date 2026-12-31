@@ -130,6 +130,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
   const [interestBalanceMethod, setInterestBalanceMethod] = useState<'opening' | 'closing' | 'average'>(account?.interestBalanceMethod ?? 'average');
   const [paymentType, setPaymentType] = useState<LiabilityPaymentType>(account?.paymentType ?? 'principalAndInterest');
   const [interestTreatment, setInterestTreatment] = useState<LiabilityInterestTreatment>(account?.interestTreatment ?? 'capitalise');
+  const [creditLimit, setCreditLimit] = useState(account?.creditLimit?.toString() ?? '');
   const [annualPayment, setAnnualPayment] = useState(account?.annualPayment?.toString() ?? '');
   const [calculatePayment, setCalculatePayment] = useState(account?.calculatePayment ?? false);
   const [offsetAccountId, setOffsetAccountId] = useState(account?.offsetAccountId ?? '');
@@ -344,6 +345,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
       interestBalanceMethod: type === 'liability' && interestRate ? interestBalanceMethod : undefined,
       paymentType: type === 'liability' ? paymentType : undefined,
       interestTreatment: type === 'liability' && interestRate ? interestTreatment : undefined,
+      creditLimit: type === 'liability' && creditLimit ? parseFloat(creditLimit) : undefined,
       annualPayment: type === 'liability' && !calculatePayment && annualPayment ? parseFloat(annualPayment) : undefined,
       calculatePayment: type === 'liability' ? calculatePayment : undefined,
       offsetAccountId: type === 'liability' && offsetAccountId ? offsetAccountId : undefined,
@@ -1012,6 +1014,19 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
             </label>
           </div>
           
+          {type === 'liability' && (
+            <div className="mb-4">
+              <Input
+                label="Credit Limit"
+                type="number"
+                value={creditLimit}
+                onChange={(e) => setCreditLimit(e.target.value)}
+                placeholder="Leave blank for unlimited"
+                hint="Maximum balance this liability can reach. Caps how much another account can draw against it via auto top-up."
+              />
+            </div>
+          )}
+
           {!calculatePayment && (
             <Input
               label="Annual Payment"

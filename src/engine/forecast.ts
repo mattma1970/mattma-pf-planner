@@ -1833,14 +1833,24 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
           if (!sourceResult || !sourceAccount) continue;
           if (sourceAccount.type === 'income' || sourceAccount.type === 'expense') continue;
           
-          const availableBalance = sourceResult.endValue;
-          let drawAmount: number;
+          // For an asset the balance is what can be drawn. For a liability it is not: a
+          // zero-balance reverse mortgage still has capacity to borrow, so clamping on the
+          // current balance would contribute nothing. Use unused credit capacity instead,
+          // falling back to unbounded when no limit is set.
+          const isLiabilitySource = sourceAccount.type === 'liability';
           
-          if (sourceAccountIds.length === 1) {
-            drawAmount = remainingTopup;
-          } else {
-            drawAmount = Math.min(remainingTopup, availableBalance);
-          }
+          const availableBalance = isLiabilitySource
+            ? (sourceAccount.creditLimit != null
+                ? Math.max(0, sourceAccount.creditLimit - sourceResult.endValue)
+                : Infinity)
+            : sourceResult.endValue;
+          
+          // Assets keep their existing rules: a lone source may be drawn past zero, but with
+          // several sources each is capped at its own balance. Liabilities are always capped
+          // at the capacity remaining under their credit limit.
+          const drawAmount = isLiabilitySource || sourceAccountIds.length > 1
+            ? Math.min(remainingTopup, availableBalance)
+            : remainingTopup;
           
           if (drawAmount > 0) {
             emit({

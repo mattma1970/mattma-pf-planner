@@ -5553,4 +5553,85 @@ const result = calculateForecast({
       expect(fundingWarnings.length).toBeGreaterThan(0);
     });
   });
+
+  describe('liability as an auto-topup source', () => {
+    const bank = () => createTestAccount({
+      id: 'tb-bank-1111-1111-1111-111111111111',
+      name: 'Bank',
+      type: 'asset',
+      initialValue: 10000,
+      growthProfile: { type: 'fixed', rate: 0 },
+      // Threshold sits above the opening balance so the top-up path is exercised.
+      autoTopup: { enabled: true, threshold: 40000, targetBalance: 50000, fromAccountIds: [] },
+    });
+    const savings = () => createTestAccount({
+      id: 'tb-sav-1111-1111-1111-111111111111',
+      name: 'Savings',
+      type: 'asset',
+      initialValue: 5000,
+      growthProfile: { type: 'fixed', rate: 0 },
+    });
+    const facility = (extra: Record<string, unknown> = {}) => createTestAccount({
+      id: 'tb-rm-1111-1111-1111-111111111111',
+      name: 'Reverse Mortgage',
+      type: 'liability',
+      initialValue: 0,
+      growthProfile: { type: 'fixed', rate: 0 },
+      interestRate: 0,
+      ...extra,
+    });
+
+    const run = (accounts: ReturnType<typeof createTestAccount>[], fromAccountIds: string[]) => {
+      const b = bank();
+      b.autoTopup = { enabled: true, threshold: 40000, targetBalance: 50000, fromAccountIds };
+      return calculateForecast({
+        accounts: [b, ...accounts],
+        assumptions: defaultAssumptions,
+        epochs: defaultEpochs,
+        events: [],
+        persons: [],
+        settings: testSettings,
+        startYear: 2025,
+        endYear: 2025,
+      });
+    };
+
+    it('draws from a zero-balance liability alongside other sources', () => {
+      // Regression: a zero-balance liability was clamped to its balance and contributed
+      // nothing, leaving the bank below target.
+      const r = run([savings(), facility()], [
+        'tb-sav-1111-1111-1111-111111111111',
+        'tb-rm-1111-1111-1111-111111111111',
+      ]);
+      const y = r.years[0];
+      const b = y.accounts.find((a) => a.accountId === 'tb-bank-1111-1111-1111-111111111111')!;
+      const rm = y.accounts.find((a) => a.accountId === 'tb-rm-1111-1111-1111-111111111111')!;
+
+      expect(b.endValue).toBeCloseTo(50000, 6);
+      // Savings covers 5,000; the liability covers the remaining 35,000.
+      expect(rm.endValue).toBeCloseTo(35000, 6);
+    });
+
+    it('respects a credit limit', () => {
+      const r = run([facility({ creditLimit: 20000 })], [
+        'tb-rm-1111-1111-1111-111111111111',
+      ]);
+      const y = r.years[0];
+      const rm = y.accounts.find((a) => a.accountId === 'tb-rm-1111-1111-1111-111111111111')!;
+      const b = y.accounts.find((a) => a.accountId === 'tb-bank-1111-1111-1111-111111111111')!;
+
+      expect(rm.endValue).toBeCloseTo(20000, 6);
+      expect(b.endValue).toBeLessThan(50000);
+    });
+
+    it('is unlimited when no credit limit is set', () => {
+      const r = run([facility()], ['tb-rm-1111-1111-1111-111111111111']);
+      const y = r.years[0];
+      const rm = y.accounts.find((a) => a.accountId === 'tb-rm-1111-1111-1111-111111111111')!;
+      const b = y.accounts.find((a) => a.accountId === 'tb-bank-1111-1111-1111-111111111111')!;
+
+      expect(b.endValue).toBeCloseTo(50000, 6);
+      expect(rm.endValue).toBeCloseTo(40000, 6);
+    });
+  });
 });
