@@ -1036,6 +1036,12 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
         
         const interestAmount = effectiveBalance * interestRate;
         
+        // 'capitalise' rolls interest into the balance (nothing leaves the plan). 'expense'
+        // services it from the funding account instead. With no funding account there is
+        // nowhere to service interest from, so it falls back to capitalising.
+        const interestTreatment = account.interestTreatment ?? 'capitalise';
+        const capitaliseInterest = interestTreatment === 'capitalise' || !account.fundedByAccountId;
+        
         let paymentAmount = account.annualPayment ?? 0;
         
         if (account.calculatePayment && account.endCondition) {
@@ -1073,7 +1079,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
           ? 0
           : Math.max(0, paymentAmount - interestAmount);
         
-        if (interestAmount !== 0) {
+        if (interestAmount !== 0 && capitaliseInterest) {
           emit({
             debitAccountId: EQUITY_ACCOUNT_ID,
             creditAccountId: account.id,
@@ -1086,7 +1092,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
         }
         
         if (account.fundedByAccountId && paymentAmount > 0) {
-          if (interestAmount > 0) {
+          if (interestAmount > 0 && !capitaliseInterest) {
             emit({
               debitAccountId: EQUITY_ACCOUNT_ID,
               creditAccountId: account.fundedByAccountId,
@@ -1888,20 +1894,27 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
       }
       
       if (account.type === 'asset' && account.fundedByAccountId && accountStartYears.get(account.id) === year) {
-        const fundingResult = accountResults.get(account.fundedByAccountId);
-        if (fundingResult) {
-          const fundedByEntries = (fundingResult.cashflowDetails ?? []).filter(
-            (d) => d.sourceAccountId === account.id && d.description.startsWith('Fund asset:'),
-          );
-          if (fundedByEntries.length === 0) {
-            yearWarnings.push({
-              type: 'other',
-              severity: 'error',
-              message: `${account.name} is funded by ${fundingResult.startValue > 0 ? 'an account' : 'another account'}, but no funding transaction was recorded in ${year}.`,
-              details: `Expected a 'Fund asset: ${account.name}' entry in the funding account's transactions. The \$${account.initialValue.toLocaleString()} purchase may not have been deducted from the funding account.`,
-              accountId: account.id,
-              amount: account.initialValue,
-            });
+        // An asset funded by an opening balance records a 'Fund asset:' entry (see the funding
+        // branch in PASS 3, which requires initialValue > 0). An asset seeded at zero is funded
+        // by events instead and has no purchase to record, so it is only a genuine gap when
+        // there is neither an opening balance nor any event feeding it.
+        const hasFundingEvents = events.some((e) => e.affectedAccountId === account.id);
+        if (account.initialValue > 0 || !hasFundingEvents) {
+          const fundingResult = accountResults.get(account.fundedByAccountId);
+          if (fundingResult) {
+            const fundedByEntries = (fundingResult.cashflowDetails ?? []).filter(
+              (d) => d.sourceAccountId === account.id && d.description.startsWith('Fund asset:'),
+            );
+            if (fundedByEntries.length === 0) {
+              yearWarnings.push({
+                type: 'other',
+                severity: 'error',
+                message: `${account.name} is funded by ${fundingResult.startValue > 0 ? 'an account' : 'another account'}, but no funding transaction was recorded in ${year}.`,
+                details: `Expected a 'Fund asset: ${account.name}' entry in the funding account's transactions. The \$${account.initialValue.toLocaleString()} purchase may not have been deducted from the funding account.`,
+                accountId: account.id,
+                amount: account.initialValue,
+              });
+            }
           }
         }
       }

@@ -120,6 +120,19 @@ export type AutoTopup = z.infer<typeof AutoTopupSchema>;
 export const LiabilityPaymentTypeSchema = z.enum(['principalAndInterest', 'interestOnly']);
 export type LiabilityPaymentType = z.infer<typeof LiabilityPaymentTypeSchema>;
 
+/**
+ * How accrued interest is treated.
+ * - 'capitalise': interest rolls into the loan balance and compounds. No cash leaves the
+ *   plan. This is how a reverse mortgage works.
+ * - 'expense': interest is serviced from the 'Payments From' account as a cash outflow and
+ *   does NOT increase the balance. This is a standard interest-only / amortising loan.
+ *
+ * The two are mutually exclusive. Previously interest was always capitalised AND, when a
+ * funding account was set, also paid out of cash — charging the same interest twice.
+ */
+export const LiabilityInterestTreatmentSchema = z.enum(['capitalise', 'expense']);
+export type LiabilityInterestTreatment = z.infer<typeof LiabilityInterestTreatmentSchema>;
+
 export const AccountSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
@@ -198,6 +211,7 @@ export const AccountSchema = z.object({
   // Liability-specific fields
   interestRate: z.number().optional(), // Annual interest rate as decimal (0.065 for 6.5%)
   interestBalanceMethod: z.enum(['opening', 'closing', 'average']).optional(), // Balance method for interest calculation
+  interestTreatment: LiabilityInterestTreatmentSchema.optional(), // 'capitalise' (default) rolls interest into the balance; 'expense' services it from the funding account
   paymentType: LiabilityPaymentTypeSchema.optional(),
   annualPayment: z.number().optional(), // Fixed annual payment amount
   calculatePayment: z.boolean().optional(), // Auto-calculate payment to pay off by end date
