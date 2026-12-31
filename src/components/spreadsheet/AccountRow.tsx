@@ -54,9 +54,19 @@ export function AccountRow({ account, years, persons = [], onClick, isDraggable 
           <span
             className="cursor-pointer hover:text-blue-600"
             onClick={onClick}
+            title={account.notes || undefined}
           >
             {account.name}
           </span>
+          {account.notes && (
+            <span
+              className="text-gray-400 text-xs cursor-help shrink-0"
+              title={account.notes}
+              aria-label="Has notes"
+            >
+              🗎
+            </span>
+          )}
         </div>
       </td>
       {years.map((yearData) => {

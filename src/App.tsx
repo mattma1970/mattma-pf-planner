@@ -215,6 +215,9 @@ function App() {
                     <span className="font-medium">{event.description}</span>
                     <span className="text-gray-500 ml-2">({event.year})</span>
                     <span className="text-gray-600 ml-2">${event.amount.toLocaleString()}</span>
+                    {event.notes && (
+                      <p className="text-xs text-gray-500 mt-1 whitespace-pre-wrap">{event.notes}</p>
+                    )}
                   </div>
                   <div className="flex gap-2">
                     <Button variant="secondary" onClick={() => handleEditEvent(event as unknown as Event)}>

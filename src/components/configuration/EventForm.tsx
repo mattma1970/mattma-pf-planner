@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Input, Select } from '../ui';
+import { Button, Input, NotesField, Select } from '../ui';
 import type { Event, EventType, SuperContributionType, SuperContributionSource } from '../../schemas/event';
 import type { Account } from '../../schemas/account';
 import type { Person } from '../../schemas/person';
@@ -30,6 +30,7 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
   const [year, setYear] = useState(event?.year?.toString() ?? new Date().getFullYear().toString());
   const [type, setType] = useState<EventType>(event?.type ?? 'income');
   const [description, setDescription] = useState(event?.description ?? '');
+  const [notes, setNotes] = useState(event?.notes ?? '');
   const [amount, setAmount] = useState(event?.amount?.toString() ?? '0');
   const [affectedAccountId, setAffectedAccountId] = useState(event?.affectedAccountId ?? '');
   const [sourceAccountId, setSourceAccountId] = useState(event?.sourceAccountId ?? '');
@@ -138,6 +139,8 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
       data.affectedAccountId = affectedAccountId || undefined;
     }
 
+    data.notes = notes.trim() || undefined;
+
     // Tax settings - always set these to ensure clearing works
     data.taxTreatmentType = taxTreatmentType || undefined;
     data.taxFundedFromAccountId = taxFundedFromAccountId || undefined;
@@ -175,6 +178,8 @@ export function EventForm({ event, accounts, persons, forecast, settings, onSubm
         onChange={(e) => setDescription(e.target.value)}
         required
       />
+
+      <NotesField value={notes} onChange={setNotes} />
 
       {type === 'transfer' ? (
         <div className="border-t pt-4">

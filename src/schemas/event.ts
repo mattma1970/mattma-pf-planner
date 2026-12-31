@@ -39,6 +39,9 @@ export const EventSchema = z.object({
   year: z.number().int(),
   type: EventTypeSchema,
   description: z.string(),
+  // Free-form notes giving context beyond the short description
+  // (e.g. why the amount was chosen, what it replaces). Never used in calculations.
+  notes: z.string().optional(),
   amount: z.number(),
   affectedAccountId: z.string().uuid().optional(),
   sourceAccountId: z.string().uuid().optional(),

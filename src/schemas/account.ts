@@ -123,6 +123,9 @@ export type LiabilityPaymentType = z.infer<typeof LiabilityPaymentTypeSchema>;
 export const AccountSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
+  // Free-form notes to explain the purpose, origin or history of this account.
+  // Never used in calculations - purely documentation for the planner.
+  notes: z.string().optional(),
   type: AccountTypeSchema,
   
   // Category for distinguishing standard accounts from tax/off-balance sheet trackers

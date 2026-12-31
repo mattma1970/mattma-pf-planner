@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Button, Input, Select } from '../ui';
+import { Button, Input, NotesField, Select } from '../ui';
 import type { Account, AccountInput, GrowthProfile, AccountCondition, EndBehavior, LiquidityType, IncomeTaxTreatment, GrowthOperation, LiabilityPaymentType, AssetSubType, IncomeSubType, IncomeAsSuperContributionConfig } from '../../schemas/account';
 import type { Person } from '../../schemas/person';
 import type { Settings } from '../../schemas/settings';
@@ -24,6 +24,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
   // If this is a tax account, show a simplified form
   const isTax = isTaxAccount(account);
   const [name, setName] = useState(account?.name ?? '');
+  const [notes, setNotes] = useState(account?.notes ?? '');
   const [type, setType] = useState(account?.type ?? 'income');
   const [deleteError, setDeleteError] = useState<{ message: string; references: AccountReference[] } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -300,6 +301,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
     
     onSubmit({
       name,
+      notes: notes.trim() || undefined,
       type,
       owner: owner || undefined,
       initialValue: parseFloat(initialValue) || 0,
@@ -471,6 +473,8 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
         onChange={(e) => setName(e.target.value)}
         required
       />
+
+      <NotesField value={notes} onChange={setNotes} label="Notes" />
 
       <div className="grid grid-cols-2 gap-4">
         <Select

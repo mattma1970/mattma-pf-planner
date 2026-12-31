@@ -3,3 +3,4 @@ export { Input } from './Input';
 export { Modal } from './Modal';
 export { Select } from './Select';
 export { Tooltip, HintIcon } from './Tooltip';
+export { NotesField } from './NotesField';
