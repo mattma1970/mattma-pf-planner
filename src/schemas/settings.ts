@@ -92,6 +92,10 @@ export const SettingsSchema = z.object({
   growthCalculationMethod: GrowthCalculationMethodSchema.default('averageBalance'),
   super: SuperSettingsSchema.default(defaultSuperSettings),
   companyTaxRate: z.number().default(0.30), // Australian company tax rate for franking credits (30%)
+  // First year shown in the UI. Years before it are still calculated and stored in the
+  // forecast result, they are simply hidden from the spreadsheet and charts.
+  // Unset means every year from the Opening Balance Year is displayed.
+  displayYear: z.number().int().optional(),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 

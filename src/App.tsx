@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAccounts, usePersons, useForecast, useAssumptions, useEvents, useSettings, useEpochs } from './hooks';
 import { SpreadsheetView } from './components/spreadsheet';
 import { NetWorthChart, IncomeExpenseChart } from './components/charts';
 import { AccountModal, EpochAssumptionsMatrix, EventModal } from './components/configuration';
 import { Header } from './components/Header';
 import { Modal, Button } from './components/ui';
-import { resolveForecastYears } from './data/forecast-years';
+import { filterForecastYears, resolveForecastYears } from './data/forecast-years';
 import type { Account, AccountInput } from './schemas/account';
 import type { Event } from './schemas/event';
 import type { Epoch } from './schemas/epoch';
@@ -37,6 +37,11 @@ function App() {
   // not the system clock, so a plan set up in an earlier year rolls forward correctly.
   const { startYear, endYear } = resolveForecastYears(assumptions, currentYear);
   const { forecast, loading, refresh: refreshForecast } = useForecast(startYear, endYear);
+  // Years before the Display Year setting are still calculated; they are only hidden here.
+  const displayForecast = useMemo(
+    () => filterForecastYears(forecast, settings.displayYear),
+    [forecast, settings.displayYear],
+  );
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -158,7 +163,7 @@ function App() {
         ) : (
           <>
             <SpreadsheetView
-              forecast={forecast}
+              forecast={displayForecast}
               accounts={accounts as unknown as Account[]}
               epochs={epochs}
               persons={persons}
@@ -171,12 +176,12 @@ function App() {
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
               <NetWorthChart
-                forecast={forecast}
+                forecast={displayForecast}
                 events={events as unknown as Event[]}
                 accounts={accounts as unknown as Account[]}
                 persons={persons}
               />
-              <IncomeExpenseChart forecast={forecast} />
+              <IncomeExpenseChart forecast={displayForecast} />
             </div>
           </>
         )}
@@ -526,6 +531,31 @@ function App() {
                 at least one year after it.
               </p>
             )}
+          </div>
+
+          {/* Display Year */}
+          <div className="border-t pt-6">
+            <h3 className="text-sm font-semibold text-amber-800 mb-4">Display</h3>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Display Year
+              </label>
+              <input
+                type="number"
+                value={settings.displayYear ?? ''}
+                placeholder="Show all years"
+                onChange={(e) => {
+                  const v = e.target.value.trim();
+                  const parsed = v === '' ? undefined : parseInt(v, 10);
+                  updateSettings({ displayYear: parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined });
+                }}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                Years before the Display Year are still calculated but hidden from the spreadsheet
+                and charts. Leave blank to show every year from the Opening Balance Year.
+              </p>
+            </div>
           </div>
 
           {/* Tax Settings */}
