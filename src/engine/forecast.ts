@@ -1086,7 +1086,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
       if (!isActive) continue;
       
       const result = accountResults.get(account.id);
-      if (!result || result.endValue <= 0) continue;
+      if (!result) continue; // PASS 6: balanceForReturn decides -- average can be positive even when closing is negative
       
       if (account.type === 'asset' && account.incomeTargetAccountId) {
         const epochReturnOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'returnRate');
