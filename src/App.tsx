@@ -50,6 +50,7 @@ function App() {
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [showEvents, setShowEvents] = useState(false);
   const [eventSort, setEventSort] = useState<'tag' | 'year'>('tag');
+  const [eventSearch, setEventSearch] = useState('');
 
   // Distinct tags across all events, for autocomplete in the event form.
   const existingTags = useMemo(
@@ -79,6 +80,18 @@ function App() {
     }
     return list;
   }, [events, eventSort]);
+
+  // Search filter for the events list: matches description, tag, or year (substring, case-insensitive).
+  const filteredEvents = useMemo(() => {
+    const q = eventSearch.trim().toLowerCase();
+    if (!q) return sortedEvents;
+    return sortedEvents.filter(
+      (e) =>
+        e.description.toLowerCase().includes(q) ||
+        (e.tag?.toLowerCase().includes(q) ?? false) ||
+        e.year.toString().includes(q)
+    );
+  }, [sortedEvents, eventSearch]);
   const [showEventHighlights, setShowEventHighlights] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
@@ -239,9 +252,17 @@ function App() {
           />
         )}
       </Modal>
-      <Modal isOpen={showEvents} onClose={() => setShowEvents(false)} title="Events" widthClassName="max-w-[40rem]">
+      <Modal
+        isOpen={showEvents}
+        onClose={() => {
+          setShowEvents(false);
+          setEventSearch('');
+        }}
+        title="Events"
+        widthClassName="max-w-[40rem]"
+      >
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
             <label className="flex items-center gap-2 text-sm text-gray-600">
               Sort by
               <select
@@ -253,13 +274,39 @@ function App() {
                 <option value="year">Year</option>
               </select>
             </label>
+            <div className="relative flex-1 max-w-xs ml-auto">
+              <svg
+                className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"
+                />
+              </svg>
+              <input
+                type="text"
+                value={eventSearch}
+                onChange={(e) => setEventSearch(e.target.value)}
+                placeholder="Search title, tag, year…"
+                className="w-full pl-9 pr-3 py-1.5 rounded-full border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              />
+            </div>
             <Button onClick={handleAddEvent}>Add Event</Button>
           </div>
           {events.length === 0 ? (
             <p className="text-gray-500 text-center py-4">No events configured</p>
+          ) : filteredEvents.length === 0 ? (
+            <p className="text-gray-500 text-center py-4">
+              No events match “{eventSearch.trim()}”
+            </p>
           ) : (
-            <div className="space-y-2">
-              {sortedEvents.map((event) => (
+            <div className="space-y-2 max-h-[55vh] overflow-y-auto pr-1">
+              {filteredEvents.map((event) => (
                 <div key={event.id} className="flex items-center justify-between p-3 bg-gray-50 rounded">
                   <div>
                     <span className="font-medium">{event.description}</span>
