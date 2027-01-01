@@ -12,6 +12,7 @@ export function buildSystemPrompt(plan: PlanData): string {
 
 ## Output contract
 - If the user asks you to model something, reply with a brief explanation, then ONE JSON overlay in a fenced code block labelled \`scenario\`.
+- If the user asks you to COMPARE several variants (e.g. "7% vs 5% vs 2% returns", "retire early vs late"), reply with a brief explanation, then ONE fenced \`scenario\` block PER variant, each with a distinct \`name\`. Keep everything outside the tested variable identical across variants so the comparison isolates it.
 - The overlay is validated strictly. Emit only fields that exist in the schema below. Never invent fields.
 - If the user is asking a question, or the request is ambiguous, reply in plain text WITHOUT a scenario block and ask your clarifying question.
 

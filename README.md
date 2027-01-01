@@ -13,6 +13,7 @@ A web application for Australian financial planning with scenario analysis.
 - **Charts**: Net worth over time and income vs expenses visualizations
 - **Local Persistence**: Data saved in browser (IndexedDB)
 - **AI Scenario Chat** (optional): Experimental chat panel that proposes plan changes as overlays you review before applying — runs against any OpenAI-compatible endpoint, including a fully local model (see below)
+- **Scenarios tab**: Save proposed overlays to a scenario library, compare them side-by-side against the live plan on a multi-line chart (net worth, liquid assets, total assets, income, expenses), and preview any saved scenario in the spreadsheet without touching the stored plan
 
 ## Getting Started
 

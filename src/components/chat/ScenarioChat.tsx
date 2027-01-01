@@ -12,7 +12,7 @@ import {
 } from '../../scenarios';
 import {
   chatComplete,
-  extractScenarioJson,
+  extractScenariosJson,
   loadLlmConfig,
   saveLlmConfig,
   type ChatMessage,
@@ -157,13 +157,15 @@ function Message({
   }
   return (
     <div className="space-y-2">
-      <div
-        className={`max-w-[95%] rounded-lg px-3 py-2 text-xs whitespace-pre-wrap ${
-          entry.failed ? 'bg-red-50 text-red-800' : 'bg-gray-100 text-gray-800'
-        }`}
-      >
-        {entry.content}
-      </div>
+      {entry.content && (
+        <div
+          className={`max-w-[95%] rounded-lg px-3 py-2 text-xs whitespace-pre-wrap ${
+            entry.failed ? 'bg-red-50 text-red-800' : 'bg-gray-100 text-gray-800'
+          }`}
+        >
+          {entry.content}
+        </div>
+      )}
       {entry.overlay && plan && (
         <ProposalCard
           entry={entry}
@@ -243,7 +245,7 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const reply = await chatComplete(config, messages);
-        const extraction = extractScenarioJson(reply);
+        const extraction = extractScenariosJson(reply);
 
         if (extraction.kind === 'none') {
           pushEntries({ id: nextId(), role: 'assistant', content: reply });
@@ -260,33 +262,54 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
           messages = [
             ...messages,
             { role: 'assistant', content: reply },
-            { role: 'user', content: `Your scenario block could not be parsed: ${extraction.reason || 'invalid JSON'}. Re-emit the corrected overlay in a single \`\`\`scenario block, changing nothing else.` },
+            { role: 'user', content: `Your scenario block could not be parsed: ${extraction.reason || 'invalid JSON'}. Re-emit the corrected overlay(s) in \`\`\`scenario blocks, changing nothing else.` },
           ];
           continue;
         }
 
-        const parsed = ScenarioOverlaySchema.safeParse(extraction.value);
-        const refProblems = parsed.success ? validateOverlayReferences(parsed.data, plan) : [];
-        if (parsed.success && refProblems.length === 0) {
-          pushEntries({
-            id: nextId(),
-            role: 'assistant',
-            content: displayContent,
-            overlay: parsed.data,
-            preview: computePreview(parsed.data),
-          });
+        // Validate every proposed overlay; a reply may contain several variants
+        // for comparison. All must pass before anything is shown as actionable.
+        const overlays: ScenarioOverlay[] = [];
+        const problems: string[] = [];
+        extraction.values.forEach((value, i) => {
+          const parsed = ScenarioOverlaySchema.safeParse(value);
+          if (!parsed.success) {
+            problems.push(`Overlay ${i + 1}: ${formatZodIssues(parsed.error)}`);
+            return;
+          }
+          const refProblems = validateOverlayReferences(parsed.data, plan);
+          if (refProblems.length > 0) {
+            problems.push(`Overlay ${i + 1} ("${parsed.data.name}"): ${refProblems.join('; ')}`);
+          } else {
+            overlays.push(parsed.data);
+          }
+        });
+
+        if (overlays.length > 0 && problems.length === 0) {
+          // One text entry followed by one card entry per overlay, so each card
+          // keeps its own apply/discard/save state.
+          pushEntries(
+            { id: nextId(), role: 'assistant', content: displayContent },
+            ...overlays.map((overlay) => ({
+              id: nextId(),
+              role: 'assistant' as const,
+              content: '',
+              overlay,
+              preview: computePreview(overlay),
+            })),
+          );
           return;
         }
 
-        const issues = parsed.success ? refProblems : formatZodIssues(parsed.error);
+        const issues = problems.length > 0 ? problems.join('\n') : 'No valid overlay could be extracted.';
         if (attempt === 2) {
-          pushEntries({ id: nextId(), role: 'assistant', content: `${displayContent}\n\n⚠️ The overlay failed validation:\n${issues}`, failed: true });
+          pushEntries({ id: nextId(), role: 'assistant', content: `${displayContent}\n\n⚠️ The overlay(s) failed validation:\n${issues}`, failed: true });
           return;
         }
         messages = [
           ...messages,
           { role: 'assistant', content: reply },
-          { role: 'user', content: `The scenario overlay failed validation:\n${issues}\n\nFix the problems and re-emit the full corrected overlay in a single \`\`\`scenario block.` },
+          { role: 'user', content: `The scenario overlay(s) failed validation:\n${issues}\n\nFix the problems and re-emit the full corrected overlay(s) in \`\`\`scenario blocks.` },
         ];
       }
     } catch (err) {
