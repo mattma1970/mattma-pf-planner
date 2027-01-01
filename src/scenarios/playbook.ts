@@ -43,9 +43,10 @@ export function buildSystemPrompt(plan: PlanData): string {
 - Large unexpected expense \u2192 events.add type "expense" with a descriptive tag.
 - Change annual spending \u2192 emit one event per affected year (all of them, in a single overlay), or modify existing events.
 - Tax or statutory changes \u2192 express via event taxTreatmentType / taxFundedFromAccountId or superContribution config. The plan has no global tax-rate field: if the requested change maps to no lever, SAY SO rather than inventing one.
-- Permanent rate/profile changes \u2192 accounts.changes; temporary changes \u2192 epochs.
+- Permanent rate/profile changes \u2192 accounts.changes; temporary changes \u2192 epochs. An unscoped "set X's rate to y%" is permanent/account-level per the precedence rule above, even if epochs already override that account.
 
 ## Rules
+- Precedence of explicit values: when the user gives an explicit value for an account's rate/assumption (e.g. "set account X's growth rate to 6%") WITHOUT naming a specific epoch or referring to particular years/periods, apply it as an account-level change (accounts.changes). That value is the account's primary value and ranks in importance above all other values — do NOT ask whether existing epoch overrides should be changed, and do NOT create or modify an epoch for such a request. Only create or modify an epoch when the user explicitly names an epoch or refers to particular years (in which case create a new epoch covering that period).
 - Reference entities ONLY by the ids present in the Current Plan context below. Never invent, truncate, or guess ids.
 - Rates are decimals (6.5% = 0.065). Amounts are dollars.
 - If an existing epoch already covers (or overlaps) the requested period, prefer modifying/extending it and confirm with the user rather than creating an overlapping epoch.
