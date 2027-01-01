@@ -195,6 +195,9 @@ function App() {
         settings={settings}
         onSubmit={handleSaveAccount}
         onDelete={removeAccount}
+        epochs={epochs}
+        planYears={{ startYear, endYear }}
+        onViewEpoch={() => setShowEpochs(true)}
       />
       <Modal isOpen={showEpochs} onClose={() => setShowEpochs(false)} title="Epochs & Assumptions" size="xl">
         {assumptions && (

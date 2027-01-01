@@ -1,5 +1,7 @@
 import { useState, useRef } from 'react';
 import { Button, Input, NotesField, Select } from '../ui';
+import { AssumptionProvenance, formatPercent } from './AssumptionProvenance';
+import type { Epoch } from '../../schemas/epoch';
 import type { Account, AccountInput, GrowthProfile, AccountCondition, EndBehavior, LiquidityType, IncomeTaxTreatment, GrowthOperation, LiabilityPaymentType, LiabilityInterestTreatment, AssetSubType, IncomeSubType, IncomeAsSuperContributionConfig } from '../../schemas/account';
 import type { Person } from '../../schemas/person';
 import type { Settings } from '../../schemas/settings';
@@ -13,6 +15,12 @@ interface AccountFormProps {
   onSubmit: (data: Omit<AccountInput, 'id'>) => void;
   onCancel: () => void;
   onDelete?: () => Promise<{ success: boolean; references?: AccountReference[] }>;
+  /** Epochs, used to show when an epoch override makes the account's own value ignored. */
+  epochs?: Epoch[];
+  /** Plan year range, used for the epoch coverage summary. */
+  planYears?: { startYear: number; endYear: number };
+  /** Opens the epoch editor for an epoch (chip click). */
+  onViewEpoch?: (epochId: string) => void;
 }
 
 // Check if an account is a tax/off-balance sheet account
@@ -20,9 +28,44 @@ function isTaxAccount(account?: Account): boolean {
   return account?.category !== undefined && account.category !== 'standard';
 }
 
-export function AccountForm({ account, accounts, persons, settings, onSubmit, onCancel, onDelete }: AccountFormProps) {
+export function AccountForm({ account, accounts, persons, settings, onSubmit, onCancel, onDelete, epochs, planYears, onViewEpoch }: AccountFormProps) {
   // If this is a tax account, show a simplified form
   const isTax = isTaxAccount(account);
+
+  // Provenance labels: describe the account's own (saved) values so the UI can show what
+  // the engine uses when no epoch override is in effect.
+  const accountGrowthLabel = (() => {
+    const gp = account?.growthProfile;
+    if (!gp) return 'not set';
+    switch (gp.type) {
+      case 'fixed':
+        return formatPercent(gp.rate);
+      case 'cpiLinked':
+        return gp.operation === 'multiply'
+          ? `CPI × ${gp.value ?? 0}`
+          : `CPI ${gp.operation === 'subtract' ? '−' : '+'} ${formatPercent(gp.value ?? 0)}`;
+      case 'increasing':
+        return `${formatPercent(gp.rate)} +${formatPercent(gp.changePerYear ?? 0)}/yr`;
+      case 'decreasing':
+        return `${formatPercent(gp.rate)} −${formatPercent(gp.changePerYear ?? 0)}/yr`;
+      case 'none':
+        return 'event-driven (no growth)';
+      default:
+        return 'not set';
+    }
+  })();
+  const accountReturnLabel =
+    account?.returnRate !== undefined ? formatPercent(account.returnRate) : 'not set';
+  // Epoch overrides replace the growth profile's parameter, so for CPI-linked accounts the
+  // override is a CPI adjustment, not a final rate.
+  const formatGrowthValue = (value: number) => {
+    const gp = account?.growthProfile;
+    if (gp?.type === 'cpiLinked') {
+      if (gp.operation === 'multiply') return `CPI × ${value}`;
+      return `CPI ${gp.operation === 'subtract' ? '−' : '+'} ${formatPercent(value)}`;
+    }
+    return formatPercent(value);
+  };
   const [name, setName] = useState(account?.name ?? '');
   const [notes, setNotes] = useState(account?.notes ?? '');
   const [type, setType] = useState(account?.type ?? 'income');
@@ -882,6 +925,19 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
         )}
       </div>
 
+      {account && epochs && (
+        <AssumptionProvenance
+          account={account}
+          field="growthRate"
+          epochs={epochs}
+          accountValueLabel={accountGrowthLabel}
+          planYears={planYears}
+          defaultYear={settings?.displayYear}
+          formatValue={formatGrowthValue}
+          onViewEpoch={onViewEpoch}
+        />
+      )}
+
       {type === 'asset' && (
         <div className="border-t pt-4">
           <h3 className="text-sm font-medium text-gray-700 mb-2">Income Generation</h3>
@@ -906,6 +962,18 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
               <option value="closing">Closing</option>
             </Select>
           </div>
+
+          {account && epochs && (
+            <AssumptionProvenance
+              account={account}
+              field="returnRate"
+              epochs={epochs}
+              accountValueLabel={accountReturnLabel}
+              planYears={planYears}
+              defaultYear={settings?.displayYear}
+              onViewEpoch={onViewEpoch}
+            />
+          )}
           
           <div className="grid grid-cols-2 gap-4 mb-4">
             <Select
