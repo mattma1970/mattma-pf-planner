@@ -125,7 +125,9 @@ function App() {
   // Events modal sorting: 'tag' (default) groups by tag alphabetically (case-insensitive)
   // with year ascending inside each tag; untagged events sort last. 'year' sorts by year only.
   const sortedEvents = useMemo(() => {
-    const list = [...events];
+    // Uses the preview-merged events when a scenario is selected, so the modal
+    // matches the numbers on screen (read-only in that case).
+    const list = [...viewEvents];
     if (eventSort === 'year') {
       list.sort((a, b) => a.year - b.year);
     } else {
@@ -140,7 +142,7 @@ function App() {
       });
     }
     return list;
-  }, [events, eventSort]);
+  }, [viewEvents, eventSort]);
 
   // Search filter for the events list: matches description, tag, or year (substring, case-insensitive).
   const filteredEvents = useMemo(() => {
@@ -383,13 +385,14 @@ function App() {
       <Modal isOpen={showEpochs} onClose={() => setShowEpochs(false)} title="Epochs & Assumptions" size="xl">
         {assumptions && (
           <EpochAssumptionsMatrix
-            epochs={epochs}
-            accounts={accounts as unknown as Account[]}
-            assumptions={assumptions}
+            epochs={viewEpochs}
+            accounts={viewAccounts}
+            assumptions={previewPlan?.assumptions ?? assumptions}
             onSaveEpoch={handleSaveEpoch}
             onCreateEpoch={handleCreateEpoch}
             onDeleteEpoch={handleDeleteEpoch}
             onSaveAssumptions={handleSaveAssumptions}
+            readOnly={!!previewPlan}
           />
         )}
       </Modal>
@@ -439,7 +442,7 @@ function App() {
             </div>
             <Button onClick={handleAddEvent}>Add Event</Button>
           </div>
-          {events.length === 0 ? (
+          {viewEvents.length === 0 ? (
             <p className="text-gray-500 text-center py-4">No events configured</p>
           ) : filteredEvents.length === 0 ? (
             <p className="text-gray-500 text-center py-4">
@@ -462,14 +465,16 @@ function App() {
                       <p className="text-xs text-gray-500 mt-1 whitespace-pre-wrap">{event.notes}</p>
                     )}
                   </div>
-                  <div className="flex gap-2">
-                    <Button variant="secondary" onClick={() => handleEditEvent(event as unknown as Event)}>
-                      Edit
-                    </Button>
-                    <Button variant="danger" onClick={() => handleDeleteEvent(event.id)}>
-                      Delete
-                    </Button>
-                  </div>
+                  {!previewPlan && (
+                    <div className="flex gap-2">
+                      <Button variant="secondary" onClick={() => handleEditEvent(event as unknown as Event)}>
+                        Edit
+                      </Button>
+                      <Button variant="danger" onClick={() => handleDeleteEvent(event.id)}>
+                        Delete
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

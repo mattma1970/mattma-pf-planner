@@ -12,6 +12,8 @@ interface EpochAssumptionsMatrixProps {
   onCreateEpoch: (epoch: Omit<Epoch, 'id'>) => Promise<void>;
   onDeleteEpoch: (id: string) => Promise<void>;
   onSaveAssumptions: (assumptions: Assumptions) => Promise<void>;
+  /** Display-only mode (e.g. scenario preview): values shown, all editing hidden. */
+  readOnly?: boolean;
 }
 
 type AccountField = 'growthRate' | 'returnRate';
@@ -86,6 +88,7 @@ export function EpochAssumptionsMatrix({
   onCreateEpoch,
   onDeleteEpoch,
   onSaveAssumptions: _onSaveAssumptions,
+  readOnly = false,
 }: EpochAssumptionsMatrixProps) {
   const [editingCell, setEditingCell] = useState<EditingCell>(null);
   const [editValue, setEditValue] = useState('');
@@ -292,6 +295,8 @@ export function EpochAssumptionsMatrix({
   }, [editingCell, editValue]);
 
   const renderCell = (epochId: string, rowKey: string, field: 'global' | AccountField, value: number | undefined, isOverridden: boolean, readonly: boolean = false) => {
+    // Scenario preview forces every cell read-only regardless of the caller.
+    readonly = readonly || readOnly;
     const isEditing = editingCell?.epochId === epochId && editingCell?.rowKey === rowKey && editingCell?.field === field;
     
     if (isEditing && !readonly) {
@@ -408,15 +413,19 @@ export function EpochAssumptionsMatrix({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-0.5">
-                    <button
-                      onClick={() => {
-                        setEditingEpochName(epoch.id);
-                        setEpochNameValue(epoch.name);
-                      }}
-                      className="hover:text-blue-600 text-left"
-                    >
-                      {epoch.name}
-                    </button>
+                    {readOnly ? (
+                      <span className="text-left">{epoch.name}</span>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setEditingEpochName(epoch.id);
+                          setEpochNameValue(epoch.name);
+                        }}
+                        className="hover:text-blue-600 text-left"
+                      >
+                        {epoch.name}
+                      </button>
+                    )}
                     {editingEpochYears === epoch.id ? (
                       <div className="flex items-center gap-1">
                         <input
@@ -437,6 +446,10 @@ export function EpochAssumptionsMatrix({
                         />
                         <button onClick={() => handleEpochYearsSave(epoch.id)} className="text-green-600 text-xs">✓</button>
                       </div>
+                    ) : readOnly ? (
+                      <span className="text-xs font-normal text-gray-500 text-left">
+                        {epoch.startYear}–{epoch.endYear}
+                      </span>
                     ) : (
                       <button
                         onClick={() => {
@@ -449,25 +462,27 @@ export function EpochAssumptionsMatrix({
                         {epoch.startYear}–{epoch.endYear}
                       </button>
                     )}
-                    <div className="flex items-center gap-1 mt-1">
-                      <span className="text-xs text-gray-400">Color:</span>
-                      <div className="flex gap-1">
-                        {DEFAULT_EPOCH_COLORS.map(color => (
-                          <button
-                            key={color}
-                            onClick={() => onSaveEpoch(epoch.id, { color })}
-                            className={`w-4 h-4 rounded-full border-2 ${epoch.color === color ? 'border-gray-800' : 'border-transparent'}`}
-                            style={{ backgroundColor: color }}
-                          />
-                        ))}
+                    {!readOnly && (
+                      <div className="flex items-center gap-1 mt-1">
+                        <span className="text-xs text-gray-400">Color:</span>
+                        <div className="flex gap-1">
+                          {DEFAULT_EPOCH_COLORS.map(color => (
+                            <button
+                              key={color}
+                              onClick={() => onSaveEpoch(epoch.id, { color })}
+                              className={`w-4 h-4 rounded-full border-2 ${epoch.color === color ? 'border-gray-800' : 'border-transparent'}`}
+                              style={{ backgroundColor: color }}
+                            />
+                          ))}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
               </th>
             ))}
             <th className="px-3 py-2">
-              {showAddEpoch ? (
+              {readOnly ? null : showAddEpoch ? (
                 <div className="flex flex-col gap-1 text-left">
                   <input
                     type="text"
@@ -535,7 +550,7 @@ export function EpochAssumptionsMatrix({
         </tbody>
       </table>
 
-      {sortedEpochs.length > 1 && (
+      {!readOnly && sortedEpochs.length > 1 && (
         <div className="mt-4 pt-4 border-t">
           <p className="text-xs text-gray-500 mb-2">Delete epoch:</p>
           <div className="flex gap-2 flex-wrap">
@@ -554,8 +569,10 @@ export function EpochAssumptionsMatrix({
 
       <div className="mt-4 pt-4 border-t">
         <p className="text-xs text-gray-500">
-          <span className="font-semibold text-blue-700">Bold blue</span> = overridden for this epoch. 
-          Click any cell to edit. Values inherit from previous epochs or account defaults.
+          <span className="font-semibold text-blue-700">Bold blue</span> = overridden for this epoch.{' '}
+          {readOnly
+            ? 'Read-only: showing the selected scenario’s assumptions. Exit the preview to edit.'
+            : 'Click any cell to edit. Values inherit from previous epochs or account defaults.'}
         </p>
       </div>
     </div>
