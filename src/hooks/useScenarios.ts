@@ -1,0 +1,45 @@
+import { useState, useEffect, useCallback } from 'react';
+import type { SavedScenario, ScenarioOverlay } from '../scenarios';
+import * as scenarioActions from '../actions/scenarios';
+import type { PlanData } from '../schemas/plan-file';
+
+export function useScenarios() {
+  const [scenarios, setScenarios] = useState<SavedScenario[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setLoading(true);
+      const data = await scenarioActions.getScenarios();
+      // Newest first: recently-saved scenarios are the ones users compare.
+      data.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      setScenarios(data);
+      setError(null);
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const save = async (overlay: ScenarioOverlay, basePlan: PlanData, name?: string, description?: string) => {
+    const scenario = await scenarioActions.saveScenario(overlay, basePlan, name, description);
+    await refresh();
+    return scenario;
+  };
+
+  const remove = async (id: string) => {
+    await scenarioActions.deleteScenario(id);
+    await refresh();
+  };
+
+  const rename = async (id: string, name: string) => {
+    await scenarioActions.updateScenario(id, { name });
+    await refresh();
+  };
+
+  return { scenarios, loading, error, refresh, save, remove, rename };
+}

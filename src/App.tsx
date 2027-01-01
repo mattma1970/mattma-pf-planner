@@ -1,5 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useAccounts, usePersons, useForecast, useAssumptions, useEvents, useSettings, useEpochs } from './hooks';
+import { useAccounts, usePersons, useForecast, useAssumptions, useEvents, useSettings, useEpochs, useScenarios } from './hooks';
+import { ScenariosTab } from './components/scenarios/ScenariosTab';
+import { applyOverlay, validateOverlayReferences } from './scenarios';
+import { calculateForecast } from './engine';
 import { SpreadsheetView } from './components/spreadsheet';
 import { NetWorthChart, IncomeExpenseChart } from './components/charts';
 import { AccountModal, EpochAssumptionsMatrix, EventModal } from './components/configuration';
@@ -50,6 +53,42 @@ function App() {
     () => (assumptions ? { persons, accounts, events, epochs, assumptions, settings } : null),
     [persons, accounts, events, epochs, assumptions, settings],
   );
+
+  // Saved scenarios (overlay library) and the non-destructive preview selection.
+  const { scenarios, save: saveScenarioAction, remove: removeScenario, refresh: refreshScenarios } = useScenarios();
+  const [activeTab, setActiveTab] = useState<'plan' | 'scenarios'>('plan');
+  const [previewScenarioId, setPreviewScenarioId] = useState<string | null>(null);
+
+  const activeScenario = useMemo(
+    () => scenarios.find((s) => s.id === previewScenarioId) ?? null,
+    [scenarios, previewScenarioId],
+  );
+
+  // Non-destructive preview: the selected scenario's overlay is applied in
+  // memory only — the stored plan in IndexedDB is never touched.
+  const previewForecast = useMemo(() => {
+    if (!activeScenario || !scenarioPlan) return null;
+    const merged = applyOverlay(scenarioPlan, activeScenario.overlay);
+    return filterForecastYears(calculateForecast({ ...merged, startYear, endYear }), settings.displayYear);
+  }, [activeScenario, scenarioPlan, startYear, endYear, settings.displayYear]);
+
+  const effectiveForecast = previewForecast ?? displayForecast;
+
+  const handleDeleteScenario = async (id: string) => {
+    if (!window.confirm('Delete this saved scenario?')) return;
+    await removeScenario(id);
+    if (previewScenarioId === id) setPreviewScenarioId(null);
+  };
+
+  const handleScenarioChatApplied = () => {
+    refreshAccounts();
+    refreshEvents();
+    refreshEpochs();
+    refreshPersons();
+    refreshAssumptions();
+    refreshForecast();
+    refreshScenarios();
+  };
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -102,7 +141,6 @@ function App() {
   }, [sortedEvents, eventSearch]);
   const [showEventHighlights, setShowEventHighlights] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showScenarioChat, setShowScenarioChat] = useState(false);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
   const [newPersonName, setNewPersonName] = useState('');
   const [newPersonBirthYear, setNewPersonBirthYear] = useState('');
@@ -203,26 +241,51 @@ function App() {
         onShowAssumptions={() => setShowEpochs(true)}
         onShowEvents={() => setShowEvents(true)}
         onShowSettings={() => setShowSettings(true)}
-        onShowScenarios={() => setShowScenarioChat(true)}
+        onShowScenarios={() => setActiveTab('scenarios')}
         onDataChange={handleDataChange}
         showEventHighlights={showEventHighlights}
         onToggleEventHighlights={() => setShowEventHighlights(!showEventHighlights)}
       />
-      <ScenarioChat
-        isOpen={showScenarioChat}
-        onClose={() => setShowScenarioChat(false)}
-        plan={scenarioPlan}
-        startYear={startYear}
-        endYear={endYear}
-        onApplied={() => {
-          refreshAccounts();
-          refreshEvents();
-          refreshEpochs();
-          refreshPersons();
-          refreshAssumptions();
-          refreshForecast();
-        }}
-      />
+      <div className="flex items-center gap-1 border-b border-gray-200 bg-white px-4">
+        {(['plan', 'scenarios'] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`-mb-px border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+              activeTab === tab
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            {tab === 'plan' ? 'Plan' : 'Scenarios'}
+          </button>
+        ))}
+      </div>
+      {activeTab === 'scenarios' && (
+        <div className="flex h-[calc(100vh-93px)]">
+          <div className="flex-1 overflow-y-auto p-4">
+            <ScenariosTab
+              plan={scenarioPlan}
+              scenarios={scenarios}
+              startYear={startYear}
+              endYear={endYear}
+              onDeleteScenario={handleDeleteScenario}
+            />
+          </div>
+          {/* Docked AI chat: stays mounted while the tab is open so history persists. */}
+          <ScenarioChat
+            variant="docked"
+            isOpen
+            onClose={() => setActiveTab('plan')}
+            plan={scenarioPlan}
+            startYear={startYear}
+            endYear={endYear}
+            onApplied={handleScenarioChatApplied}
+            onSaveScenario={(overlay) => (scenarioPlan ? saveScenarioAction(overlay, scenarioPlan) : undefined)}
+          />
+        </div>
+      )}
+      {activeTab === 'plan' && (
       <main className="p-4">
         {loading ? (
           <div className="flex items-center justify-center h-64 text-gray-500">
@@ -230,8 +293,32 @@ function App() {
           </div>
         ) : (
           <>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <label className="text-xs font-medium text-gray-600">Viewing:</label>
+              <select
+                value={previewScenarioId ?? ''}
+                onChange={(e) => setPreviewScenarioId(e.target.value || null)}
+                className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs"
+              >
+                <option value="">Live plan</option>
+                {scenarios.map((s) => {
+                  const stale = scenarioPlan ? validateOverlayReferences(s.overlay, scenarioPlan).length > 0 : false;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {stale ? ' ⚠ (stale)' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              {activeScenario && (
+                <span className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
+                  Previewing “{activeScenario.name}” — your live plan is unchanged
+                </span>
+              )}
+            </div>
             <SpreadsheetView
-              forecast={displayForecast}
+              forecast={effectiveForecast}
               accounts={accounts as unknown as Account[]}
               epochs={epochs}
               persons={persons}
@@ -244,16 +331,17 @@ function App() {
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
               <NetWorthChart
-                forecast={displayForecast}
+                forecast={effectiveForecast}
                 events={events as unknown as Event[]}
                 accounts={accounts as unknown as Account[]}
                 persons={persons}
               />
-              <IncomeExpenseChart forecast={displayForecast} />
+              <IncomeExpenseChart forecast={effectiveForecast} />
             </div>
           </>
         )}
       </main>
+      )}
       <AccountModal
         isOpen={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}

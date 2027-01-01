@@ -28,6 +28,10 @@ interface ScenarioChatProps {
   endYear: number;
   /** Called after a scenario is applied so the app can refresh its hooks. */
   onApplied: () => void;
+  /** 'overlay' (default): fixed slide-over with backdrop. 'docked': static panel, no backdrop/close. */
+  variant?: 'overlay' | 'docked';
+  /** When provided, proposal cards get a "Save as scenario" action. */
+  onSaveScenario?: (overlay: ScenarioOverlay) => Promise<unknown> | void;
 }
 
 interface ChatEntry {
@@ -39,6 +43,7 @@ interface ChatEntry {
   applied?: boolean;
   discarded?: boolean;
   failed?: boolean;
+  saved?: boolean;
 }
 
 const money = (n: number): string =>
@@ -52,12 +57,16 @@ function ProposalCard({
   applying,
   onApply,
   onDiscard,
+  onSave,
+  saving,
 }: {
   entry: ChatEntry;
   plan: PlanData;
   applying: boolean;
   onApply: () => void;
   onDiscard: () => void;
+  onSave?: () => void;
+  saving?: boolean;
 }) {
   const overlay = entry.overlay as ScenarioOverlay;
   const lines = useMemo(() => describeOverlay(overlay, plan), [overlay, plan]);
@@ -104,8 +113,18 @@ function ProposalCard({
           >
             Discard
           </button>
+          {onSave && (
+            <button
+              onClick={onSave}
+              disabled={saving}
+              className="rounded border border-emerald-300 px-3 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+            >
+              {saving ? 'Saving…' : 'Save as scenario'}
+            </button>
+          )}
         </div>
       )}
+      {entry.saved && <p className="text-[11px] font-medium text-emerald-700">✓ Saved to scenario library</p>}
     </div>
   );
 }
@@ -116,12 +135,16 @@ function Message({
   applyingId,
   onApply,
   onDiscard,
+  onSave,
+  saving,
 }: {
   entry: ChatEntry;
   plan: PlanData | null;
   applyingId: string | null;
   onApply: (entry: ChatEntry) => void;
   onDiscard: (entry: ChatEntry) => void;
+  onSave?: (entry: ChatEntry) => void;
+  saving?: boolean;
 }) {
   if (entry.role === 'user') {
     return (
@@ -148,17 +171,20 @@ function Message({
           applying={applyingId === entry.id}
           onApply={() => onApply(entry)}
           onDiscard={() => onDiscard(entry)}
+          onSave={onSave ? () => onSave(entry) : undefined}
+          saving={saving}
         />
       )}
     </div>
   );
 }
 
-export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onApplied }: ScenarioChatProps) {
+export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onApplied, variant = 'overlay', onSaveScenario }: ScenarioChatProps) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [config, setConfig] = useState<LlmConfig>(() => loadLlmConfig());
   const [showConfig, setShowConfig] = useState(false);
   const [configDraft, setConfigDraft] = useState<LlmConfig | null>(null);
@@ -297,10 +323,29 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
 
   if (!isOpen) return null;
 
+  const handleSave = async (entry: ChatEntry) => {
+    if (!entry.overlay || !onSaveScenario) return;
+    setSavingId(entry.id);
+    try {
+      await onSaveScenario(entry.overlay);
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, saved: true } : e)));
+    } catch (e) {
+      alert(`Could not save scenario: ${(e as Error).message}`);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/30" onClick={onClose} aria-hidden />
-      <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[560px] flex-col bg-white shadow-2xl">
+      {variant === 'overlay' && <div className="fixed inset-0 z-40 bg-black/30" onClick={onClose} aria-hidden />}
+      <aside
+        className={
+          variant === 'docked'
+            ? 'flex w-[480px] shrink-0 flex-col border-l border-gray-200 bg-white'
+            : 'fixed inset-y-0 right-0 z-50 flex w-full max-w-[560px] flex-col bg-white shadow-2xl'
+        }
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
           <div>
@@ -318,9 +363,11 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
             >
               ⚙️
             </button>
-            <button onClick={onClose} title="Close" className="rounded p-1.5 text-gray-500 hover:bg-gray-100">
-              ✕
-            </button>
+            {variant === 'overlay' && (
+              <button onClick={onClose} title="Close" className="rounded p-1.5 text-gray-500 hover:bg-gray-100">
+                ✕
+              </button>
+            )}
           </div>
         </div>
 
@@ -384,7 +431,16 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
             </div>
           )}
           {entries.map((e) => (
-            <Message key={e.id} entry={e} plan={plan} applyingId={applyingId} onApply={handleApply} onDiscard={handleDiscard} />
+            <Message
+              key={e.id}
+              entry={e}
+              plan={plan}
+              applyingId={applyingId}
+              onApply={handleApply}
+              onDiscard={handleDiscard}
+              onSave={onSaveScenario ? handleSave : undefined}
+              saving={savingId === e.id}
+            />
           ))}
           {busy && <div className="animate-pulse text-xs text-gray-400">Assistant is thinking…</div>}
         </div>

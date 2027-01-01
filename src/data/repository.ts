@@ -1,4 +1,6 @@
 import type { Account, Assumptions, Event, Person, Epoch, Settings } from '../schemas';
+import type { SavedScenario } from '../scenarios/saved-scenario';
+import { SavedScenarioSchema } from '../scenarios/saved-scenario';
 import { AccountSchema, defaultSettings } from '../schemas';
 import { db } from './database';
 import { defaultAssumptions, DEFAULT_ASSUMPTIONS_ID } from './defaults';
@@ -40,6 +42,11 @@ export interface DataRepository {
 
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
+
+  getScenarios(): Promise<SavedScenario[]>;
+  getScenario(id: string): Promise<SavedScenario | undefined>;
+  saveScenario(scenario: SavedScenario): Promise<void>;
+  deleteScenario(id: string): Promise<void>;
 
   clearAll(): Promise<void>;
 }
@@ -143,6 +150,33 @@ export class IndexedDBRepository implements DataRepository {
 
   async saveSettings(settings: Settings): Promise<void> {
     await db.settings.put({ ...settings, id: DEFAULT_SETTINGS_ID });
+  }
+
+  async getScenarios(): Promise<SavedScenario[]> {
+    const raw = await db.scenarios.toArray();
+    // Scenarios were introduced in Dexie v4 alongside strict validation; rows
+    // that fail the schema (e.g. from a bad import) are skipped rather than
+    // crashing the whole app.
+    const parsed: SavedScenario[] = [];
+    for (const row of raw) {
+      const result = SavedScenarioSchema.safeParse(row);
+      if (result.success) parsed.push(result.data);
+    }
+    return parsed;
+  }
+
+  async getScenario(id: string): Promise<SavedScenario | undefined> {
+    const row = await db.scenarios.get(id);
+    const result = SavedScenarioSchema.safeParse(row);
+    return result.success ? result.data : undefined;
+  }
+
+  async saveScenario(scenario: SavedScenario): Promise<void> {
+    await db.scenarios.put(scenario);
+  }
+
+  async deleteScenario(id: string): Promise<void> {
+    await db.scenarios.delete(id);
   }
 
   async clearAll(): Promise<void> {
