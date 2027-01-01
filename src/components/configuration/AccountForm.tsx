@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { Button, Input, NotesField, Select } from '../ui';
-import { AssumptionProvenance, formatPercent } from './AssumptionProvenance';
+import { AssumptionOverrideIndicator, formatPercent } from './AssumptionOverrideIndicator';
+import { assumptionCoverage, listEpochOverrides } from '../../engine/assumption-resolution';
 import type { Epoch } from '../../schemas/epoch';
 import type { Account, AccountInput, GrowthProfile, AccountCondition, EndBehavior, LiquidityType, IncomeTaxTreatment, GrowthOperation, LiabilityPaymentType, LiabilityInterestTreatment, AssetSubType, IncomeSubType, IncomeAsSuperContributionConfig } from '../../schemas/account';
 import type { Person } from '../../schemas/person';
@@ -66,6 +67,50 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
     }
     return formatPercent(value);
   };
+
+  // Epoch-override provenance: does any epoch override this field, and is the account's
+  // own value entirely displaced across the plan horizon? When fully displaced the input
+  // is disabled/greyed (editing it would change nothing); when only partially displaced
+  // it stays editable because the account value still governs the uncovered years.
+  const growthOverridden =
+    account && epochs ? listEpochOverrides(account.id, 'growthRate', epochs).length > 0 : false;
+  const returnOverridden =
+    account && epochs ? listEpochOverrides(account.id, 'returnRate', epochs).length > 0 : false;
+  const fieldFullyOverridden = (field: 'growthRate' | 'returnRate') => {
+    if (!account || !epochs || !planYears) return false;
+    const segs = assumptionCoverage(account.id, field, epochs, planYears.startYear, planYears.endYear);
+    return segs.length > 0 && segs.every((s) => s.source === 'epoch');
+  };
+  const growthInputDisabled = fieldFullyOverridden('growthRate');
+  const returnInputDisabled = fieldFullyOverridden('returnRate');
+  const disabledAssumptionClass = 'bg-gray-100 text-gray-400 cursor-not-allowed';
+
+  const growthIndicator =
+    account && epochs && growthOverridden ? (
+      <AssumptionOverrideIndicator
+        account={account}
+        field="growthRate"
+        title="Growth rate"
+        epochs={epochs}
+        accountValueLabel={accountGrowthLabel}
+        planYears={planYears}
+        formatValue={formatGrowthValue}
+        onViewEpoch={onViewEpoch}
+      />
+    ) : null;
+  const returnIndicator =
+    account && epochs && returnOverridden ? (
+      <AssumptionOverrideIndicator
+        account={account}
+        field="returnRate"
+        title="Return rate"
+        epochs={epochs}
+        accountValueLabel={accountReturnLabel}
+        planYears={planYears}
+        onViewEpoch={onViewEpoch}
+      />
+    ) : null;
+
   const [name, setName] = useState(account?.name ?? '');
   const [notes, setNotes] = useState(account?.notes ?? '');
   const [type, setType] = useState(account?.type ?? 'income');
@@ -864,10 +909,13 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
           <div className="mt-3">
             <Input
               label="Rate (%)"
+              labelAddon={growthIndicator}
               type="number"
               step="0.1"
               value={growthRate}
               onChange={(e) => setGrowthRate(e.target.value)}
+              disabled={growthInputDisabled}
+              className={growthInputDisabled ? disabledAssumptionClass : ''}
             />
           </div>
         )}
@@ -876,6 +924,7 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
           <div className="mt-3 bg-blue-50 border border-blue-200 rounded-lg p-4">
             <div className="flex items-center gap-2 mb-3">
               <span className="text-sm font-medium text-blue-800">CPI</span>
+              {growthIndicator}
               <Select
                 label=""
                 value={cpiOperation}
@@ -891,7 +940,8 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
                 step="0.1"
                 value={cpiValue}
                 onChange={(e) => setCpiValue(e.target.value)}
-                className="w-24"
+                className={`w-24 ${growthInputDisabled ? disabledAssumptionClass : ''}`}
+                disabled={growthInputDisabled}
               />
               <span className="text-sm text-blue-600">
                 {cpiOperation === 'multiply' ? '' : '%'}
@@ -909,10 +959,13 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
           <div className="mt-3 grid grid-cols-2 gap-4">
             <Input
               label="Starting Rate (%)"
+              labelAddon={growthIndicator}
               type="number"
               step="0.1"
               value={growthRate}
               onChange={(e) => setGrowthRate(e.target.value)}
+              disabled={growthInputDisabled}
+              className={growthInputDisabled ? disabledAssumptionClass : ''}
             />
             <Input
               label="Change Per Year (%)"
@@ -925,19 +978,6 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
         )}
       </div>
 
-      {account && epochs && (
-        <AssumptionProvenance
-          account={account}
-          field="growthRate"
-          epochs={epochs}
-          accountValueLabel={accountGrowthLabel}
-          planYears={planYears}
-          defaultYear={settings?.displayYear}
-          formatValue={formatGrowthValue}
-          onViewEpoch={onViewEpoch}
-        />
-      )}
-
       {type === 'asset' && (
         <div className="border-t pt-4">
           <h3 className="text-sm font-medium text-gray-700 mb-2">Income Generation</h3>
@@ -945,11 +985,14 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
           <div className="grid grid-cols-2 gap-4 mb-4">
             <Input
               label="Return Rate (%)"
+              labelAddon={returnIndicator}
               type="number"
               step="0.1"
               value={returnRate}
               onChange={(e) => setReturnRate(e.target.value)}
               placeholder="e.g. 5 for 5%"
+              disabled={returnInputDisabled}
+              className={returnInputDisabled ? disabledAssumptionClass : ''}
             />
             <Select
               label="Return Balance Method"
@@ -963,18 +1006,6 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
             </Select>
           </div>
 
-          {account && epochs && (
-            <AssumptionProvenance
-              account={account}
-              field="returnRate"
-              epochs={epochs}
-              accountValueLabel={accountReturnLabel}
-              planYears={planYears}
-              defaultYear={settings?.displayYear}
-              onViewEpoch={onViewEpoch}
-            />
-          )}
-          
           <div className="grid grid-cols-2 gap-4 mb-4">
             <Select
               label="Return Tax Treatment"

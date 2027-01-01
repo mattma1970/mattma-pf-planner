@@ -1,12 +1,14 @@
-import type { InputHTMLAttributes } from 'react';
+import type { InputHTMLAttributes, ReactNode } from 'react';
 import { HintIcon } from './Tooltip';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   hint?: string;
+  /** Extra content rendered inline after the label, e.g. an epoch-override indicator. */
+  labelAddon?: ReactNode;
 }
 
-export function Input({ label, hint, id, className = '', ...props }: InputProps) {
+export function Input({ label, hint, labelAddon, id, className = '', ...props }: InputProps) {
   const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
 
   return (
@@ -15,6 +17,7 @@ export function Input({ label, hint, id, className = '', ...props }: InputProps)
         <label htmlFor={inputId} className="text-sm font-medium text-gray-700 flex items-center">
           {label}
           {hint && <HintIcon hint={hint} />}
+          {labelAddon && <span className="ml-1.5 inline-flex items-center">{labelAddon}</span>}
         </label>
       )}
       <input
