@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useAccounts, usePersons, useForecast, useAssumptions, useEvents, useSettings, useEpochs, useScenarios } from './hooks';
 import { ScenariosTab } from './components/scenarios/ScenariosTab';
+import { ScenarioDiffPanel } from './components/scenarios/ScenarioDiffPanel';
 import { applyOverlay, validateOverlayReferences } from './scenarios';
 import { calculateForecast } from './engine';
 import { SpreadsheetView } from './components/spreadsheet';
@@ -65,14 +66,27 @@ function App() {
   );
 
   // Non-destructive preview: the selected scenario's overlay is applied in
-  // memory only — the stored plan in IndexedDB is never touched.
+  // memory only — the stored plan in IndexedDB is never touched. The merged plan
+  // (not just its forecast) is what the spreadsheet/charts display, so the
+  // assumptions shown always match the numbers being shown.
+  const previewPlan = useMemo<PlanData | null>(
+    () => (activeScenario && scenarioPlan ? applyOverlay(scenarioPlan, activeScenario.overlay) : null),
+    [activeScenario, scenarioPlan],
+  );
+
   const previewForecast = useMemo(() => {
-    if (!activeScenario || !scenarioPlan) return null;
-    const merged = applyOverlay(scenarioPlan, activeScenario.overlay);
-    return filterForecastYears(calculateForecast({ ...merged, startYear, endYear }), settings.displayYear);
-  }, [activeScenario, scenarioPlan, startYear, endYear, settings.displayYear]);
+    if (!previewPlan) return null;
+    return filterForecastYears(calculateForecast({ ...previewPlan, startYear, endYear }), settings.displayYear);
+  }, [previewPlan, startYear, endYear, settings.displayYear]);
 
   const effectiveForecast = previewForecast ?? displayForecast;
+
+  // While previewing a scenario the plan view is read-only: edits/reordering
+  // target the live plan and would be misleading next to scenario numbers.
+  const viewAccounts = (previewPlan?.accounts ?? accounts) as unknown as Account[];
+  const viewEpochs = previewPlan?.epochs ?? epochs;
+  const viewPersons = previewPlan?.persons ?? persons;
+  const viewEvents = (previewPlan?.events ?? events) as unknown as Event[];
 
   const handleDeleteScenario = async (id: string) => {
     if (!window.confirm('Delete this saved scenario?')) return;
@@ -312,29 +326,40 @@ function App() {
                 })}
               </select>
               {activeScenario && (
-                <span className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
-                  Previewing “{activeScenario.name}” — your live plan is unchanged
+                <span className="inline-flex items-center gap-2 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
+                  <span>
+                    Previewing “{activeScenario.name}” — showing this scenario’s assumptions. Your live plan is unchanged (read-only).
+                  </span>
+                  <button
+                    onClick={() => setPreviewScenarioId(null)}
+                    className="rounded border border-amber-300 bg-white px-1.5 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+                  >
+                    Exit preview
+                  </button>
                 </span>
               )}
             </div>
+            {activeScenario && scenarioPlan && (
+              <ScenarioDiffPanel scenario={activeScenario} baseline={scenarioPlan} />
+            )}
             <SpreadsheetView
               forecast={effectiveForecast}
-              accounts={accounts as unknown as Account[]}
-              epochs={epochs}
-              persons={persons}
-              events={events as unknown as Event[]}
+              accounts={viewAccounts}
+              epochs={viewEpochs}
+              persons={viewPersons}
+              events={viewEvents}
               showEventHighlights={showEventHighlights}
               eventHighlightColor={settings.eventHighlightColor}
               sectionHeaderColor={settings.sectionHeaderColor}
-              onAccountClick={handleAccountClick}
-              onReorder={(_type, accountIds) => reorderAccounts(accountIds)}
+              onAccountClick={previewPlan ? undefined : handleAccountClick}
+              onReorder={previewPlan ? undefined : (_type, accountIds) => reorderAccounts(accountIds)}
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
               <NetWorthChart
                 forecast={effectiveForecast}
-                events={events as unknown as Event[]}
-                accounts={accounts as unknown as Account[]}
-                persons={persons}
+                events={viewEvents}
+                accounts={viewAccounts}
+                persons={viewPersons}
               />
               <IncomeExpenseChart forecast={effectiveForecast} />
             </div>
