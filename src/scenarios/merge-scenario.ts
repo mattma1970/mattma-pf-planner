@@ -5,8 +5,8 @@ const defaultUuid = (): string => crypto.randomUUID();
 
 /**
  * Pure merge of an overlay onto a baseline plan. Never mutates `baseline`; returns a new
- * PlanData. Ids (and epoch order) for added entities come from the uuid factory so the
- * function stays deterministic under test.
+ * PlanData. Ids for added entities come from the uuid factory so the function stays
+ * deterministic under test.
  */
 export function applyOverlay(
   baseline: PlanData,
@@ -16,10 +16,9 @@ export function applyOverlay(
   let { epochs, events, accounts, persons, assumptions } = baseline;
 
   if (overlay.epochs?.add?.length) {
-    let order = epochs.reduce((m, e) => Math.max(m, e.order), -1);
     epochs = [
       ...epochs,
-      ...overlay.epochs.add.map((draft) => ({ ...draft, id: uuid(), order: ++order })),
+      ...overlay.epochs.add.map((draft) => ({ ...draft, id: uuid() })),
     ];
   }
 

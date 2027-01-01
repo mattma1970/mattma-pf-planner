@@ -28,7 +28,6 @@ function fixture(): PlanData {
       name: 'Base',
       startYear: 2020,
       endYear: 2060,
-      order: 0,
       accountAssumptions: { [A]: { returnRate: 0.07 } },
     },
   ] as unknown as Epoch[];
@@ -48,7 +47,7 @@ function parse(overlay: unknown): ScenarioOverlay {
 }
 
 describe('applyOverlay', () => {
-  it('adds an epoch with an assigned id and next order', () => {
+  it('adds an epoch with an assigned id', () => {
     const baseline = fixture();
     const result = applyOverlay(
       baseline,
@@ -63,7 +62,6 @@ describe('applyOverlay', () => {
     expect(result.epochs).toHaveLength(2);
     const added = result.epochs[1];
     expect(added.id).toBe(NEW_IDS[0]);
-    expect(added.order).toBe(1);
     expect(added.name).toBe('Market Downturn');
     expect(added.accountAssumptions?.[A]).toEqual({ returnRate: 0.02 });
   });

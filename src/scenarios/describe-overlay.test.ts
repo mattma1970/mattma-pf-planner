@@ -11,7 +11,7 @@ const baseline = {
   persons: [{ id: P, name: 'Matt', birthYear: 1975, retirementYear: 2035 }],
   accounts: [{ id: A, name: 'Growth Fund', type: 'asset', growthProfile: { type: 'fixed', rate: 0.07 } }],
   events: [{ id: '55555555-5555-4555-8555-555555555555', year: 2027, type: 'expense', description: 'Car repair', amount: 2000 }],
-  epochs: [{ id: '44444444-4444-4444-8444-444444444444', name: 'Base', startYear: 2020, endYear: 2060, order: 0 }],
+  epochs: [{ id: '44444444-4444-4444-8444-444444444444', name: 'Base', startYear: 2020, endYear: 2060 }],
   assumptions: { cpi: { baseValue: 0.025 } } as Assumptions,
   settings: {} as Settings,
 } as unknown as PlanData;

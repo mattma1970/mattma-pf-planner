@@ -8,11 +8,11 @@ import { AssumptionProfileSchema } from '../schemas/assumption';
  * A scenario overlay is a validated patch document against PlanData. The AI proposes
  * one; merge-scenario applies it purely; apply-to-db writes the diff transactionally.
  *
- * Drafts omit ids (and epoch order): those are assigned at merge time, so the model
- * can never invent or collide with entity ids.
+ * Drafts omit ids: those are assigned at merge time, so the model can never
+ * invent or collide with entity ids.
  */
 export const OverlayEventSchema = EventSchema.omit({ id: true });
-export const OverlayEpochSchema = EpochSchema.omit({ id: true, order: true });
+export const OverlayEpochSchema = EpochSchema.omit({ id: true });
 
 const hasKeys = (v: Record<string, unknown>) => Object.keys(v).length > 0;
 
