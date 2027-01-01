@@ -20,6 +20,7 @@ import type {
 import { calculateIncomeTax, calculateCapitalGain, type CgtCalculationResult } from './tax';
 import { resolveAssumptionForYear } from './assumptions';
 import { isAccountActive, projectAccountValue, handleAccountTransfer, getAccountAcquisitionYear } from './accounts';
+import { findAccountAssumptionOverride, compareEpochsChronologically } from './assumption-resolution';
 import {
   initializeCarryForwardStatesFromAccounts,
   initializeNonConcessionalCapStatesFromAccounts,
@@ -151,7 +152,7 @@ function isNonRecurringFlowAccount(account: Account): boolean {
 export function calculateForecast(input: ForecastInput): ForecastResult {
   const { accounts, assumptions, epochs, events, persons, settings, startYear, endYear } = input;
   
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
+  const sortedEpochs = [...epochs].sort(compareEpochsChronologically);
 
   const years: YearResult[] = [];
   const accountValues: Map<string, number> = new Map();
@@ -2225,7 +2226,7 @@ function resolveAssumptions(
   year: number,
   epochs: Epoch[]
 ): ResolvedAssumptions {
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
+  const sortedEpochs = [...epochs].sort(compareEpochsChronologically);
   
   const getCpiForEpoch = (): number | undefined => {
     for (let i = sortedEpochs.length - 1; i >= 0; i--) {
@@ -2256,20 +2257,7 @@ function getAccountAssumptionForEpoch(
   epochs: Epoch[],
   field: 'growthRate' | 'returnRate'
 ): number | undefined {
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
-  
-  for (let i = sortedEpochs.length - 1; i >= 0; i--) {
-    const epoch = sortedEpochs[i];
-    if (year >= epoch.startYear && year <= epoch.endYear) {
-      const override = epoch.accountAssumptions?.[account.id]?.[field];
-      if (override !== undefined) return override;
-      
-      for (let j = i - 1; j >= 0; j--) {
-        const prevOverride = sortedEpochs[j].accountAssumptions?.[account.id]?.[field];
-        if (prevOverride !== undefined) return prevOverride;
-      }
-      break;
-    }
-  }
-  return undefined;
+  // Delegates to the shared resolver so the engine and the UI provenance display can
+  // never disagree about which value is in effect.
+  return findAccountAssumptionOverride(account.id, year, epochs, field)?.value;
 }

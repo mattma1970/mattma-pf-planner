@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect } from 'react';
 import { Button } from '../ui';
 import type { Epoch, Account, Assumptions } from '../../schemas';
 import { DEFAULT_EPOCH_COLORS } from '../../schemas/epoch';
+import { compareEpochsChronologically } from '../../engine/assumption-resolution';
 
 interface EpochAssumptionsMatrixProps {
   epochs: Epoch[];
@@ -98,7 +99,9 @@ export function EpochAssumptionsMatrix({
   const [newEpochStartYear, setNewEpochStartYear] = useState('');
   const [newEpochEndYear, setNewEpochEndYear] = useState('');
 
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
+  // Columns run in ascending chronological order; inheritance placeholders and the
+  // engine's carry-forward both follow the same comparator.
+  const sortedEpochs = [...epochs].sort(compareEpochsChronologically);
 
   const groupedAccounts = {
     income: accounts.filter(a => a.type === 'income'),
@@ -250,7 +253,6 @@ export function EpochAssumptionsMatrix({
       name: newEpochName,
       startYear: parseInt(newEpochStartYear),
       endYear: parseInt(newEpochEndYear),
-      order: epochs.length,
     });
     
     setShowAddEpoch(false);

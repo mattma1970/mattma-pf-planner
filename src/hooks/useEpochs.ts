@@ -39,10 +39,5 @@ export function useEpochs() {
     await refresh();
   };
 
-  const reorder = async (epochIds: string[]) => {
-    await epochActions.reorderEpochs(epochIds);
-    await refresh();
-  };
-
-  return { epochs, loading, error, refresh, create, update, remove, reorder };
+  return { epochs, loading, error, refresh, create, update, remove };
 }

@@ -16,7 +16,6 @@ export const EpochSchema = z.object({
   name: z.string().min(1),
   startYear: z.number().int(),
   endYear: z.number().int(),
-  order: z.number().int(),
   color: z.string().optional(),
   globalAssumptions: EpochGlobalAssumptionsSchema.optional(),
   accountAssumptions: z.record(z.string(), EpochAccountAssumptionSchema).optional(),

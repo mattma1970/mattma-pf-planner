@@ -107,13 +107,11 @@ export const sampleEpochs: Epoch[] = [
     name: 'Accumulation',
     startYear: 2024,
     endYear: 2049,
-    order: 0,
   },
   {
     id: 'eeee2222-2222-2222-2222-222222222222',
     name: 'Retirement',
     startYear: 2050,
     endYear: 2070,
-    order: 1,
   },
 ];

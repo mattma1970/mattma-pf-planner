@@ -21,7 +21,6 @@ const baseEpoch: Epoch = {
   name: 'Default',
   startYear: 2020,
   endYear: 2100,
-  order: 0,
 };
 
 function incomeAccount() {
@@ -67,8 +66,8 @@ describe('epoch assumption overrides', () => {
   });
 
   it('inherits an earlier epoch override when a later epoch sets none', () => {
-    const epochA: Epoch = { ...baseEpoch, id: 'epoch-aaaa-1111-1111-1111-111111111111', name: 'A', startYear: 2020, endYear: 2029, order: 0 };
-    const epochB: Epoch = { ...baseEpoch, id: 'epoch-bbbb-1111-1111-1111-111111111111', name: 'B', startYear: 2030, endYear: 2100, order: 1 };
+    const epochA: Epoch = { ...baseEpoch, id: 'epoch-aaaa-1111-1111-1111-111111111111', name: 'A', startYear: 2020, endYear: 2029 };
+    const epochB: Epoch = { ...baseEpoch, id: 'epoch-bbbb-1111-1111-1111-111111111111', name: 'B', startYear: 2030, endYear: 2100 };
 
     const withA = run([
       { ...epochA, accountAssumptions: { [INCOME_ID]: { growthRate: 0.1 } } },
@@ -81,8 +80,8 @@ describe('epoch assumption overrides', () => {
   });
 
   it('a later epoch override wins over an earlier one', () => {
-    const epochA: Epoch = { ...baseEpoch, id: 'epoch-aaaa-1111-1111-1111-111111111111', name: 'A', startYear: 2020, endYear: 2029, order: 0 };
-    const epochB: Epoch = { ...baseEpoch, id: 'epoch-bbbb-1111-1111-1111-111111111111', name: 'B', startYear: 2030, endYear: 2100, order: 1 };
+    const epochA: Epoch = { ...baseEpoch, id: 'epoch-aaaa-1111-1111-1111-111111111111', name: 'A', startYear: 2020, endYear: 2029 };
+    const epochB: Epoch = { ...baseEpoch, id: 'epoch-bbbb-1111-1111-1111-111111111111', name: 'B', startYear: 2030, endYear: 2100 };
 
     const onlyA = run([
       { ...epochA, accountAssumptions: { [INCOME_ID]: { growthRate: 0.1 } } },
