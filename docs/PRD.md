@@ -279,7 +279,7 @@ A scenario is a **delta-based overlay** on the base case, containing only the di
 |-----------|-------------|
 | **Metadata** | Name (required), description (optional) |
 | **Assumption Overrides** | Changes to CPI, growth rates, etc. for specific year ranges |
-| **Account Overrides** | New accounts, modified accounts, or excluded accounts |
+| **Account Overrides** | Modifications to existing accounts (return rate, interest rate, growth profile) only. Scenarios operate on the base case plan: any account a scenario needs must already exist in the base plan (create it there first, then build scenarios on top). |
 | **Event Overrides** | New events, modified events, or removed events |
 
 **Delta-based approach benefits:**
