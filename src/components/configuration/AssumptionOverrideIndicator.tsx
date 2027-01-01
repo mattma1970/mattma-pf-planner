@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Account } from '../../schemas/account';
 import type { Epoch } from '../../schemas/epoch';
 import {
@@ -52,6 +52,10 @@ export function AssumptionOverrideIndicator({
   onViewEpoch,
 }: AssumptionOverrideIndicatorProps) {
   const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // The popover is 320px wide; anchor it to extend rightward from the icon by
+  // default, flipping to right-anchored when the right side has no room.
+  const [alignRight, setAlignRight] = useState(false);
 
   const overrides = listEpochOverrides(account.id, field, epochs).sort(
     (a, b) => a.epoch.startYear - b.epoch.startYear || a.epoch.order - b.epoch.order,
@@ -83,7 +87,12 @@ export function AssumptionOverrideIndicator({
             ? 'Overridden by epochs in every year \u2014 the account value is not used'
             : 'Partially overridden by epochs \u2014 click for details'
         }
-        onClick={() => setOpen((v) => !v)}
+        ref={buttonRef}
+        onClick={() => {
+          const rect = buttonRef.current?.getBoundingClientRect();
+          setAlignRight(!!rect && window.innerWidth - rect.right < 344);
+          setOpen((v) => !v);
+        }}
         className={`inline-flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
           fullyOverridden
             ? 'border-amber-500 bg-amber-500 text-white hover:bg-amber-600'
@@ -101,7 +110,11 @@ export function AssumptionOverrideIndicator({
         <>
           {/* click-away backdrop */}
           <span className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
-          <span className="absolute right-0 top-full z-50 mt-1.5 w-80 rounded-lg border border-gray-200 bg-white p-3 text-left shadow-lg">
+          <span
+            className={`absolute top-full z-50 mt-1.5 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg border border-gray-200 bg-white p-3 text-left shadow-lg ${
+              alignRight ? 'right-0' : 'left-0'
+            }`}
+          >
             <span className="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-500">
               Epoch overrides \u00b7 {title}
             </span>
