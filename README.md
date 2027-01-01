@@ -55,6 +55,8 @@ your review before anything is applied. It talks to any OpenAI-compatible
 endpoint. For a fully local setup, the repo ships a script that serves
 **Qwen4-35B-A3B (UD-IQ4_XS)** via llama-server in Docker — CPU-only by default.
 
+THIS IS A LARGE DOWNLOAD!!!!
+
 ### Run the model locally
 
 Prerequisites: Docker, ~32 GB disk for the model, ~32 GB RAM recommended (a
