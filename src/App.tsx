@@ -4,6 +4,8 @@ import { SpreadsheetView } from './components/spreadsheet';
 import { NetWorthChart, IncomeExpenseChart } from './components/charts';
 import { AccountModal, EpochAssumptionsMatrix, EventModal } from './components/configuration';
 import { Header } from './components/Header';
+import { ScenarioChat } from './components/chat/ScenarioChat';
+import type { PlanData } from './schemas/plan-file';
 import { Modal, Button } from './components/ui';
 import { filterForecastYears, resolveForecastYears } from './data/forecast-years';
 import type { Account, AccountInput } from './schemas/account';
@@ -41,6 +43,12 @@ function App() {
   const displayForecast = useMemo(
     () => filterForecastYears(forecast, settings.displayYear),
     [forecast, settings.displayYear],
+  );
+
+  // Snapshot of the live plan for the AI scenario chat (null until assumptions load).
+  const scenarioPlan = useMemo<PlanData | null>(
+    () => (assumptions ? { persons, accounts, events, epochs, assumptions, settings } : null),
+    [persons, accounts, events, epochs, assumptions, settings],
   );
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -94,6 +102,7 @@ function App() {
   }, [sortedEvents, eventSearch]);
   const [showEventHighlights, setShowEventHighlights] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showScenarioChat, setShowScenarioChat] = useState(false);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
   const [newPersonName, setNewPersonName] = useState('');
   const [newPersonBirthYear, setNewPersonBirthYear] = useState('');
@@ -194,9 +203,25 @@ function App() {
         onShowAssumptions={() => setShowEpochs(true)}
         onShowEvents={() => setShowEvents(true)}
         onShowSettings={() => setShowSettings(true)}
+        onShowScenarios={() => setShowScenarioChat(true)}
         onDataChange={handleDataChange}
         showEventHighlights={showEventHighlights}
         onToggleEventHighlights={() => setShowEventHighlights(!showEventHighlights)}
+      />
+      <ScenarioChat
+        isOpen={showScenarioChat}
+        onClose={() => setShowScenarioChat(false)}
+        plan={scenarioPlan}
+        startYear={startYear}
+        endYear={endYear}
+        onApplied={() => {
+          refreshAccounts();
+          refreshEvents();
+          refreshEpochs();
+          refreshPersons();
+          refreshAssumptions();
+          refreshForecast();
+        }}
       />
       <main className="p-4">
         {loading ? (

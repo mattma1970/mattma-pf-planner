@@ -12,6 +12,7 @@ A web application for Australian financial planning with scenario analysis.
 - **Assumptions Management**: Configure CPI, investment growth, and superannuation growth rates
 - **Charts**: Net worth over time and income vs expenses visualizations
 - **Local Persistence**: Data saved in browser (IndexedDB)
+- **AI Scenario Chat** (optional): Experimental chat panel that proposes plan changes as overlays you review before applying — runs against any OpenAI-compatible endpoint, including a fully local model (see below)
 
 ## Getting Started
 
@@ -46,6 +47,61 @@ npm run build
 npm test           # Run all tests
 npm run test:watch # Watch mode
 ```
+
+## AI Scenario Chat (optional local LLM)
+
+The AI Scenario Chat panel (experimental) proposes plan changes as overlays for
+your review before anything is applied. It talks to any OpenAI-compatible
+endpoint. For a fully local setup, the repo ships a script that serves
+**Qwen4-35B-A3B (UD-IQ4_XS)** via llama-server in Docker — CPU-only by default.
+
+THIS IS A LARGE DOWNLOAD!!!!
+
+### Run the model locally
+
+Prerequisites: Docker, ~32 GB disk for the model, ~32 GB RAM recommended (a
+smaller machine works via mmap, at the cost of slower first tokens).
+
+1. **Download the model** (~32 GB, cached in `~/.cache/huggingface`):
+
+   ```bash
+   hf download unsloth/Qwen4-35B-A3B-GGUF --include "*UD-IQ4_XS*"
+   # or: huggingface-cli download unsloth/Qwen4-35B-A3B-GGUF --include "*UD-IQ4_XS*"
+   ```
+
+2. **Start the server**:
+
+   ```bash
+   scripts/serve-qwen4-cpu.sh
+   ```
+
+   The first run builds a small Docker image (`llama-qwen4`) from a prebuilt
+   llama.cpp binary tree with Qwen4 support — it defaults to
+   `~/.unsloth/llama.cpp/build`; override with `LLAMA_BUILD_DIR=/path/to/llama.cpp/build`.
+   The model is mounted read-only and never copied.
+
+3. **Connect the app**: open **AI Scenario Chat** → ⚙️ (LLM settings) and set:
+   - **Endpoint**: `http://localhost:8080/v1`
+   - **Model**: `qwen4-35b-a3b` (any name works; llama-server ignores it)
+
+### Script options
+
+| Variable / flag | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Host port to listen on |
+| `--gpu` | off | Pass the GPU through instead of forcing CPU |
+| `NGL` | `-1` (all layers) | Layers to offload in `--gpu` mode |
+| `MODEL_PATH` | auto-detected | Absolute path to the GGUF shard 1 file |
+| `LLAMA_BUILD_DIR` | `~/.unsloth/llama.cpp/build` | llama.cpp build tree used to build the Docker image |
+| `HF_HOME` | `~/.cache/huggingface` | Hugging Face cache location |
+
+Stop the server with Ctrl-C (the container is removed automatically).
+
+### Notes
+
+- Works with **Ollama** too: start it with `OLLAMA_ORIGINS=*` so the browser
+  can reach it, then use endpoint `http://localhost:11434/v1`.
+- Larger instruct models follow the overlay schema far better than small ones.
 
 ## Running on Windows
 
