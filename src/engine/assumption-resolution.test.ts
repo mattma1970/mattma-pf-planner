@@ -41,7 +41,7 @@ function legacyResolve(
   epochs: Epoch[],
   field: 'growthRate' | 'returnRate'
 ): number | undefined {
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
+  const sortedEpochs = [...epochs].sort((a, b) => a.startYear - b.startYear || a.order - b.order);
   for (let i = sortedEpochs.length - 1; i >= 0; i--) {
     const epoch = sortedEpochs[i];
     if (year >= epoch.startYear && year <= epoch.endYear) {
@@ -60,6 +60,20 @@ function legacyResolve(
 describe('findAccountAssumptionOverride', () => {
   it('returns undefined when there are no epochs (account value applies)', () => {
     expect(findAccountAssumptionOverride(ACC, 2027, [], 'growthRate')).toBeUndefined();
+  });
+
+  it('sequences carry-forward chronologically when declaration order diverges from the timeline', () => {
+    // 'late' is declared first (order 0) but starts later; 'early' (order 1) governs
+    // 2026-2029 and defines the override. In 2031 'late' covers the year without its
+    // own override, so carry-forward must find 'early' — the most recent
+    // chronologically-earlier epoch that defines one — regardless of declaration order.
+    const epochs = [
+      makeEpoch({ id: 'late', startYear: 2030, endYear: 2035, order: 0 }),
+      makeEpoch({ id: 'early', startYear: 2026, endYear: 2029, order: 1, growthRate: 0.05 }),
+    ];
+    const result = findAccountAssumptionOverride(ACC, 2031, epochs, 'growthRate');
+    expect(result?.value).toBe(0.05);
+    expect(result?.epoch.id).toBe('early');
   });
 
   it('returns the override when the year falls inside an epoch that defines one', () => {

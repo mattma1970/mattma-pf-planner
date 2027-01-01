@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
+import { compareEpochsChronologically } from '../../engine/assumption-resolution';
 import {
   DndContext,
   closestCenter,
@@ -78,7 +79,7 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
   const [isTotalIncomeExpanded, setIsTotalIncomeExpanded] = useState(false);
   const [isTotalExpensesExpanded, setIsTotalExpensesExpanded] = useState(false);
 
-  const sortedEpochs = useMemo(() => [...epochs].sort((a, b) => a.order - b.order), [epochs]);
+  const sortedEpochs = useMemo(() => [...epochs].sort(compareEpochsChronologically), [epochs]);
 
   const getEpochForYear = (year: number): Epoch | undefined => {
     return sortedEpochs.find(e => year >= e.startYear && year <= e.endYear);

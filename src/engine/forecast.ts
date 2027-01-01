@@ -20,7 +20,7 @@ import type {
 import { calculateIncomeTax, calculateCapitalGain, type CgtCalculationResult } from './tax';
 import { resolveAssumptionForYear } from './assumptions';
 import { isAccountActive, projectAccountValue, handleAccountTransfer, getAccountAcquisitionYear } from './accounts';
-import { findAccountAssumptionOverride } from './assumption-resolution';
+import { findAccountAssumptionOverride, compareEpochsChronologically } from './assumption-resolution';
 import {
   initializeCarryForwardStatesFromAccounts,
   initializeNonConcessionalCapStatesFromAccounts,
@@ -152,7 +152,7 @@ function isNonRecurringFlowAccount(account: Account): boolean {
 export function calculateForecast(input: ForecastInput): ForecastResult {
   const { accounts, assumptions, epochs, events, persons, settings, startYear, endYear } = input;
   
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
+  const sortedEpochs = [...epochs].sort(compareEpochsChronologically);
 
   const years: YearResult[] = [];
   const accountValues: Map<string, number> = new Map();
@@ -2226,7 +2226,7 @@ function resolveAssumptions(
   year: number,
   epochs: Epoch[]
 ): ResolvedAssumptions {
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
+  const sortedEpochs = [...epochs].sort(compareEpochsChronologically);
   
   const getCpiForEpoch = (): number | undefined => {
     for (let i = sortedEpochs.length - 1; i >= 0; i--) {

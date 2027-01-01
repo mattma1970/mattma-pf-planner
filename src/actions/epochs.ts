@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Epoch } from '../schemas';
 import { repository } from '../data';
 import { createDefaultEpochs } from '../data/defaults';
+import { compareEpochsChronologically } from '../engine/assumption-resolution';
 
 let defaultsInitialized = false;
 let initializingDefaults: Promise<Epoch[]> | null = null;
@@ -41,7 +42,7 @@ export async function getEpochs(): Promise<Epoch[]> {
       const existingCheck = await repository.getEpochs();
       if (existingCheck.length > 0) {
         defaultsInitialized = true;
-        return existingCheck.sort((a, b) => a.order - b.order);
+        return existingCheck.sort(compareEpochsChronologically);
       }
       
       const defaults = createDefaultEpochs();
@@ -57,7 +58,7 @@ export async function getEpochs(): Promise<Epoch[]> {
   }
   
   defaultsInitialized = true;
-  return epochs.sort((a, b) => a.order - b.order);
+  return epochs.sort(compareEpochsChronologically);
 }
 
 export async function reorderEpochs(epochIds: string[]): Promise<void> {

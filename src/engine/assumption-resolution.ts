@@ -3,6 +3,17 @@ import type { Epoch } from '../schemas/epoch';
 /** Assumption fields that can be overridden per-epoch for a specific account. */
 export type AssumptionField = 'growthRate' | 'returnRate';
 
+/**
+ * Canonical epoch sequence: ascending by start year, with `order` as tie-break.
+ * `order` is a hand-maintained sequence that can diverge from the timeline (epochs
+ * may be created out of chronological order), while start years are the truth of
+ * "what came first". Engine and UI must agree on epoch sequence — carry-forward,
+ * column order, and coverage all follow this comparator.
+ */
+export function compareEpochsChronologically(a: Epoch, b: Epoch): number {
+  return a.startYear - b.startYear || a.order - b.order;
+}
+
 export interface AccountAssumptionOverride {
   value: number;
   /** The epoch that provided the override (for provenance display). */
@@ -29,7 +40,7 @@ export function findAccountAssumptionOverride(
   epochs: Epoch[],
   field: AssumptionField
 ): AccountAssumptionOverride | undefined {
-  const sortedEpochs = [...epochs].sort((a, b) => a.order - b.order);
+  const sortedEpochs = [...epochs].sort(compareEpochsChronologically);
 
   for (let i = sortedEpochs.length - 1; i >= 0; i--) {
     const epoch = sortedEpochs[i];
@@ -127,7 +138,7 @@ export function listEpochOverrides(
   epochs: Epoch[]
 ): EpochOverrideInfo[] {
   return [...epochs]
-    .sort((a, b) => a.order - b.order)
+    .sort(compareEpochsChronologically)
     .flatMap((epoch) => {
       const value = epoch.accountAssumptions?.[accountId]?.[field];
       return value !== undefined ? [{ epoch, value }] : [];
