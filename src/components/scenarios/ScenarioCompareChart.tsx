@@ -23,8 +23,8 @@ import { calculateForecast } from '../../engine';
 export type CompareMetric = 'netWorth' | 'totalLiquidAssets' | 'totalAssets' | 'totalIncome' | 'totalExpenses' | 'netCashFlow';
 
 export const COMPARE_METRICS: { value: CompareMetric; label: string }[] = [
-  { value: 'netWorth', label: 'Net worth' },
   { value: 'totalLiquidAssets', label: 'Liquid assets' },
+  { value: 'netWorth', label: 'Net worth' },
   { value: 'totalAssets', label: 'Total assets' },
   { value: 'totalIncome', label: 'Income' },
   { value: 'totalExpenses', label: 'Expenses' },

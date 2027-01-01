@@ -21,7 +21,7 @@ export function ScenariosTab({
   endYear: number;
   onDeleteScenario: (id: string) => void;
 }) {
-  const [metric, setMetric] = useState<CompareMetric>('netWorth');
+  const [metric, setMetric] = useState<CompareMetric>('totalLiquidAssets');
   // All scenarios are selected by default; newly saved ones appear selected.
   const [deselected, setDeselected] = useState<Set<string>>(new Set());
 
@@ -47,8 +47,8 @@ export function ScenariosTab({
             Compare saved scenarios against your current plan. Select scenarios below or save new ones from the AI chat.
           </p>
         </div>
-        <label className="flex items-center gap-2 text-xs text-gray-600">
-          Metric
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+          Show metric:
           <select
             value={metric}
             onChange={(e) => setMetric(e.target.value as CompareMetric)}
