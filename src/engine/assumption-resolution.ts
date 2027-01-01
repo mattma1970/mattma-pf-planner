@@ -4,14 +4,13 @@ import type { Epoch } from '../schemas/epoch';
 export type AssumptionField = 'growthRate' | 'returnRate';
 
 /**
- * Canonical epoch sequence: ascending by start year, with `order` as tie-break.
- * `order` is a hand-maintained sequence that can diverge from the timeline (epochs
- * may be created out of chronological order), while start years are the truth of
- * "what came first". Engine and UI must agree on epoch sequence — carry-forward,
- * column order, and coverage all follow this comparator.
+ * Canonical epoch sequence: ascending by start year. Start years are the truth of
+ * "what came first" — the engine and UI must agree on epoch sequence, and carry-forward,
+ * column order, and coverage all follow this comparator. Ties (two epochs starting the
+ * same year — a modelling error) keep their relative array order, which is stable.
  */
 export function compareEpochsChronologically(a: Epoch, b: Epoch): number {
-  return a.startYear - b.startYear || a.order - b.order;
+  return a.startYear - b.startYear;
 }
 
 export interface AccountAssumptionOverride {
@@ -27,8 +26,8 @@ export interface AccountAssumptionOverride {
  * "effective value" shown to a user can never disagree with what the engine computes.
  *
  * Cascade semantics (mirrors the engine's historical behaviour exactly):
- * - Epochs are considered in `order` sequence; the latest epoch whose [startYear, endYear]
- *   contains `year` is the governing epoch for that year.
+ * - Epochs are considered in chronological sequence; the latest epoch whose
+ *   [startYear, endYear] contains `year` is the governing epoch for that year.
  * - If the governing epoch defines an override for (accountId, field), it wins.
  * - Otherwise the override is carried forward from the most recent earlier epoch that
  *   defines one — even if that epoch does not itself cover `year`.
@@ -128,7 +127,7 @@ export interface EpochOverrideInfo {
 }
 
 /**
- * Every epoch that defines an override for (accountId, field), in `order` sequence.
+ * Every epoch that defines an override for (accountId, field), in chronological sequence.
  * Used for provenance chips. Note: an override's effective year range can be wider than
  * the epoch's declared range due to carry-forward — see assumptionCoverage for the truth.
  */

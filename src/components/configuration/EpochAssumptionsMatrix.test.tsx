@@ -21,14 +21,12 @@ const epochA: Epoch = {
   name: 'Phase A',
   startYear: 2020,
   endYear: 2029,
-  order: 0,
 };
 const epochB: Epoch = {
   id: 'epoch-bbbb-1111-1111-1111-111111111111',
   name: 'Phase B',
   startYear: 2030,
   endYear: 2100,
-  order: 1,
 };
 
 const accounts: Account[] = [

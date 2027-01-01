@@ -97,7 +97,9 @@ export class IndexedDBRepository implements DataRepository {
   }
 
   async getEpochs(): Promise<Epoch[]> {
-    return db.epochs.orderBy('order').toArray();
+    // Callers sort chronologically (compareEpochsChronologically); ties keep
+    // primary-key order, which is stable.
+    return db.epochs.toArray();
   }
 
   async getEpoch(id: string): Promise<Epoch | undefined> {

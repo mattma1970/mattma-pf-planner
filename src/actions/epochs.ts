@@ -61,13 +61,4 @@ export async function getEpochs(): Promise<Epoch[]> {
   return epochs.sort(compareEpochsChronologically);
 }
 
-export async function reorderEpochs(epochIds: string[]): Promise<void> {
-  const epochs = await repository.getEpochs();
-  
-  for (let i = 0; i < epochIds.length; i++) {
-    const epoch = epochs.find((e) => e.id === epochIds[i]);
-    if (epoch) {
-      await repository.saveEpoch({ ...epoch, order: i });
-    }
-  }
-}
+

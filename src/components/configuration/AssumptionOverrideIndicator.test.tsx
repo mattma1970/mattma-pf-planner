@@ -22,7 +22,6 @@ function epoch(
   name: string,
   startYear: number,
   endYear: number,
-  order: number,
   growthRate?: number,
 ): Epoch {
   return {
@@ -30,7 +29,6 @@ function epoch(
     name,
     startYear,
     endYear,
-    order,
     accountAssumptions:
       growthRate === undefined
         ? undefined
@@ -53,19 +51,19 @@ function renderIndicator(epochs: Epoch[]) {
 
 describe('AssumptionOverrideIndicator', () => {
   it('renders nothing when no epoch overrides the field', () => {
-    const { container } = renderIndicator([epoch('e1', 'Phase A', 2026, 2030, 0)]);
+    const { container } = renderIndicator([epoch('e1', 'Phase A', 2026, 2030)]);
     expect(container.innerHTML).toBe('');
   });
 
   it('renders nothing when epochs exist but none define an override for this account', () => {
-    const { container } = renderIndicator([epoch('e1', 'Phase A', 2026, 2030, 0)]);
+    const { container } = renderIndicator([epoch('e1', 'Phase A', 2026, 2030)]);
     expect(container.innerHTML).toBe('');
   });
 
   it('lists overrides in time order regardless of declaration order', () => {
     const { container } = renderIndicator([
-      epoch('e-b', 'Step-down', 2029, 2030, 1, 0.06),
-      epoch('e-a', 'Early bump', 2027, 2028, 0, 0.05),
+      epoch('e-b', 'Step-down', 2029, 2030, 0.06),
+      epoch('e-a', 'Early bump', 2027, 2028, 0.05),
     ]);
     const button = screen.getByRole('button', { name: /epoch overrides for growth rate/i });
     expect(screen.queryByText(/Epoch overrides/)).toBeNull(); // popover closed initially
@@ -84,7 +82,7 @@ describe('AssumptionOverrideIndicator', () => {
 
   it('reports which years the account value still governs (partial coverage)', () => {
     const { container } = renderIndicator([
-      epoch('e-a', 'Early bump', 2027, 2028, 0, 0.05),
+      epoch('e-a', 'Early bump', 2027, 2028, 0.05),
     ]);
     fireEvent.click(screen.getByRole('button', { name: /epoch overrides/i }));
     expect(container.textContent).toContain(
@@ -93,7 +91,7 @@ describe('AssumptionOverrideIndicator', () => {
   });
 
   it('flags the dead-field state when epochs cover every plan year', () => {
-    renderIndicator([epoch('e-a', 'Full cover', 2026, 2030, 0, 0.05)]);
+    renderIndicator([epoch('e-a', 'Full cover', 2026, 2030, 0.05)]);
     const button = screen.getByRole('button', { name: /epoch overrides/i });
     expect(button.getAttribute('title')).toContain('is not used');
     fireEvent.click(button);

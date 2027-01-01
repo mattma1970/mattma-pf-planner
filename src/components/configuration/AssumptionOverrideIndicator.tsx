@@ -57,9 +57,8 @@ export function AssumptionOverrideIndicator({
   // default, flipping to right-anchored when the right side has no room.
   const [alignRight, setAlignRight] = useState(false);
 
-  const overrides = listEpochOverrides(account.id, field, epochs).sort(
-    (a, b) => a.epoch.startYear - b.epoch.startYear || a.epoch.order - b.epoch.order,
-  );
+  // listEpochOverrides already returns chronological order.
+  const overrides = listEpochOverrides(account.id, field, epochs);
   if (overrides.length === 0) return null;
 
   const segments = planYears

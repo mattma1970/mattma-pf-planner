@@ -29,7 +29,6 @@ export function createDefaultEpochs(): Epoch[] {
       name: 'Accumulation',
       startYear: currentYear,
       endYear: currentYear + 25,
-      order: 0,
       color: '#3b82f6',
     },
     {
@@ -37,7 +36,6 @@ export function createDefaultEpochs(): Epoch[] {
       name: 'Retirement',
       startYear: currentYear + 26,
       endYear: currentYear + 40,
-      order: 1,
       color: '#10b981',
     },
   ];

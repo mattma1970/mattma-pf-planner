@@ -253,7 +253,6 @@ export function EpochAssumptionsMatrix({
       name: newEpochName,
       startYear: parseInt(newEpochStartYear),
       endYear: parseInt(newEpochEndYear),
-      order: epochs.length,
     });
     
     setShowAddEpoch(false);

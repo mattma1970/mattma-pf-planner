@@ -26,6 +26,18 @@ export class RetirementPlannerDB extends Dexie {
       assumptions: 'id',
       settings: 'id',
     });
+    // Epoch sequence is derived from startYear, not a hand-maintained `order`
+    // field (a leftover from the pre-year-range, condition-based model). The
+    // index is dropped here; rows keep any stale `order` property harmlessly
+    // and zod strips it on parse.
+    this.version(3).stores({
+      accounts: 'id, type, owner',
+      events: 'id, year, affectedAccountId',
+      persons: 'id',
+      epochs: 'id',
+      assumptions: 'id',
+      settings: 'id',
+    });
   }
 }
 

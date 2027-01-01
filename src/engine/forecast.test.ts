@@ -17,7 +17,6 @@ describe('calculateForecast', () => {
       name: 'Default',
       startYear: 2020,
       endYear: 2100,
-      order: 0,
     },
   ];
 
@@ -5692,7 +5691,7 @@ const result = calculateForecast({
         accounts: [bank],
         assumptions: { cpi: { baseValue: 0 } },
         epochs: [
-          { id: 'epoch-1111-1111-1111-111111111111', name: 'Default', startYear: 2020, endYear: 2100, order: 0 },
+          { id: 'epoch-1111-1111-1111-111111111111', name: 'Default', startYear: 2020, endYear: 2100 },
         ],
         events: [],
         persons: [],
