@@ -21,7 +21,7 @@ export function ScenariosTab({
   endYear: number;
   onDeleteScenario: (id: string) => void;
 }) {
-  const [metric, setMetric] = useState<CompareMetric>('netPosition');
+  const [metric, setMetric] = useState<CompareMetric>('netWorth');
   // All scenarios are selected by default; newly saved ones appear selected.
   const [deselected, setDeselected] = useState<Set<string>>(new Set());
 

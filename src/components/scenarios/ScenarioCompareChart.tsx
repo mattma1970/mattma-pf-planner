@@ -14,14 +14,21 @@ import type { ForecastResult } from '../../schemas';
 import { applyOverlay, type SavedScenario, type ScenarioOverlay } from '../../scenarios';
 import { calculateForecast } from '../../engine';
 
-export type CompareMetric = 'netPosition' | 'totalLiquidAssets' | 'totalAssets' | 'totalIncome' | 'totalExpenses';
+/**
+ * Comparison metrics. 'netWorth' is derived (totalAssets - totalLiabilities) to
+ * match the NetWorthChart definition; the rest are YearResult fields directly.
+ * Note: YearResult.netPosition is ANNUAL NET CASH FLOW (income - expenses - tax),
+ * not net worth — exposed separately as 'netCashFlow'.
+ */
+export type CompareMetric = 'netWorth' | 'totalLiquidAssets' | 'totalAssets' | 'totalIncome' | 'totalExpenses' | 'netCashFlow';
 
 export const COMPARE_METRICS: { value: CompareMetric; label: string }[] = [
-  { value: 'netPosition', label: 'Net worth' },
+  { value: 'netWorth', label: 'Net worth' },
   { value: 'totalLiquidAssets', label: 'Liquid assets' },
   { value: 'totalAssets', label: 'Total assets' },
   { value: 'totalIncome', label: 'Income' },
   { value: 'totalExpenses', label: 'Expenses' },
+  { value: 'netCashFlow', label: 'Net cash flow (income − expenses − tax)' },
 ];
 
 /** Forecast for a plan, optionally with an overlay applied in memory (non-destructive). */
@@ -88,10 +95,15 @@ export function ScenarioCompareChart({
     });
 
     const rows = new Map<number, Record<string, number | string>>();
+    const valueOf = (y: ForecastResult['years'][number]): number => {
+      if (metric === 'netWorth') return y.totalAssets - y.totalLiabilities;
+      if (metric === 'netCashFlow') return y.netPosition;
+      return y[metric];
+    };
     const absorb = (key: string, forecast: ForecastResult) => {
       for (const y of forecast.years) {
         const row = rows.get(y.year) ?? { year: y.year };
-        row[key] = y[metric];
+        row[key] = valueOf(y);
         rows.set(y.year, row);
       }
     };
