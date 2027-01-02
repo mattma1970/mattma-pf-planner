@@ -21,7 +21,7 @@ export function buildSystemPrompt(plan: PlanData): string {
   "name": string (required, short title),
   "description": string (optional),
   "epochs": {
-    "add": [{ "name", "startYear", "endYear", "color"?, "globalAssumptions"?: { "cpi"?: number }, "accountAssumptions"?: { "<accountId>": { "growthRate"?: number, "returnRate"?: number } } }],
+    "add": [{ "name", "startYear", "endYear", "color"?, "globalAssumptions"?: { "cpi"?: number }, "accountAssumptions"?: { "<accountId>": { "growthProfile"?: GrowthProfile, "returnRate"?: number } } }],
     "modify": [{ "epochId", "changes": <same fields, partial> }],
     "remove": ["<epochId>"]
   },
@@ -30,13 +30,18 @@ export function buildSystemPrompt(plan: PlanData): string {
     "modify": [{ "eventId", "changes": <partial event fields> }],
     "remove": ["<eventId>"]
   },
-  "accounts": [{ "accountId", "changes": { "returnRate"?, "interestRate"?, "growthProfile"? } }],
+  "accounts": [{ "accountId", "changes": { "returnRate"?, "interestRate"?, "creditLimit"?, "growthProfile"? } }],
+  // GrowthProfile = { "type": "fixed", "rate": number }
+  //              | { "type": "cpiLinked", "operation": "add"|"subtract"|"multiply", "value": number }
+  //              | { "type": "increasing"|"decreasing", "rate": number, "changePerYear": number }
+  //              | { "type": "none" }
   "persons": [{ "personId", "retirementYear" }],
   "assumptions": { "cpi"?: { "baseValue"?, "formula"?, "overrides"? }, "startYear"?, "endYear"? }
 }
 
 ## Translating intents (playbook)
 - Investment returns change for a period (e.g. "market downturn") \u2192 epochs.add with accountAssumptions on the market-exposed accounts. Account rates are NOT per-year in the baseline, so a temporary change MUST be an epoch.
+- Epoch growth overrides are SELF-CONTAINED growth profiles: always state the full basis (type + parameters) in accountAssumptions.growthProfile. The override replaces the account's profile for that period \u2014 it is NOT interpreted through the account's current basis. "Growth 5%" means { type: "fixed", rate: 0.05 }; "CPI + 0.2%" means { type: "cpiLinked", operation: "add", value: 0.002 }; "returns tapering off" means an increasing/decreasing profile. Never emit the legacy scalar "growthRate" field.
 - Inflation/CPI change \u2192 epoch globalAssumptions.cpi for a period-limited change, or assumptions.cpi for a permanent one.
 - Stop work / retire early or late \u2192 persons retirementYear, PLUS a checklist: stop or alter income events from that year onward (events.remove/modify), super contributions must respect preservation age, and consider whether spending changes. Mention each consideration in your explanation.
 - One-off purchase \u2192 events.add type "assetChange" (with source/target accounts if funded from another account).
@@ -44,6 +49,7 @@ export function buildSystemPrompt(plan: PlanData): string {
 - Change annual spending \u2192 emit one event per affected year (all of them, in a single overlay), or modify existing events.
 - Tax or statutory changes \u2192 express via event taxTreatmentType / taxFundedFromAccountId or superContribution config. The plan has no global tax-rate field: if the requested change maps to no lever, SAY SO rather than inventing one.
 - Permanent rate/profile changes \u2192 accounts.changes; temporary changes \u2192 epochs. An unscoped "set X's rate to y%" is permanent/account-level per the precedence rule above, even if epochs already override that account.
+- Liability terms change (e.g. "loan rate rises", "reverse mortgage is no longer available", "can't borrow more") \u2192 accounts.changes on the liability: interestRate for the rate, creditLimit for borrowable capacity. creditLimit is DOLLARS, not a decimal rate. Setting creditLimit to 0 means no further draws are possible \u2014 the standard way to model a product being unavailable (overlays cannot remove accounts). Note an existing balance still accrues interest; if the user wants the product to never have existed at all, say so in your explanation.
 
 ## Rules
 - Precedence of explicit values: when the user gives an explicit value for an account's rate/assumption (e.g. "set account X's growth rate to 6%") WITHOUT naming a specific epoch or referring to particular years/periods, apply it as an account-level change (accounts.changes). That value is the account's primary value and ranks in importance above all other values — do NOT ask whether existing epoch overrides should be changed, and do NOT create or modify an epoch for such a request. Only create or modify an epoch when the user explicitly names an epoch or refers to particular years (in which case create a new epoch covering that period).

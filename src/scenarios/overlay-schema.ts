@@ -32,6 +32,8 @@ export const OverlayAccountChangeSchema = z.object({
     .object({
       returnRate: z.number().optional(),
       interestRate: z.number().optional(),
+      /** Liability borrowable cap in dollars. 0 models "product unavailable" (no further draws). */
+      creditLimit: z.number().optional(),
       growthProfile: GrowthProfileSchema.optional(),
     })
     .refine(hasKeys, 'changes must include at least one field'),

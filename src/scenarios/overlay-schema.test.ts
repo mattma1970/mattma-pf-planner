@@ -27,6 +27,23 @@ describe('ScenarioOverlaySchema', () => {
     expect(r.success).toBe(false);
   });
 
+  it('accepts liability creditLimit and interestRate account changes', () => {
+    const r = ScenarioOverlaySchema.safeParse({
+      name: 'Reverse mortgage unavailable',
+      accounts: [{ accountId: A, changes: { creditLimit: 0 } }],
+    });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.accounts?.[0].changes.creditLimit).toBe(0);
+    }
+
+    const r2 = ScenarioOverlaySchema.safeParse({
+      name: 'Rates up',
+      accounts: [{ accountId: A, changes: { interestRate: 0.07, creditLimit: 500000 } }],
+    });
+    expect(r2.success).toBe(true);
+  });
+
   it('rejects unknown event types', () => {
     const r = ScenarioOverlaySchema.safeParse({
       name: 'Bad',
