@@ -3,7 +3,6 @@ import { render, fireEvent, screen } from '@testing-library/react';
 import { ScenariosTab } from './ScenariosTab';
 import { sortScenariosByOrder } from '../../actions/scenarios';
 import type { SavedScenario } from '../../scenarios';
-import type { PlanData } from '../../schemas/plan-file';
 
 /**
  * The scenario swatch must open the native colour picker and propagate the

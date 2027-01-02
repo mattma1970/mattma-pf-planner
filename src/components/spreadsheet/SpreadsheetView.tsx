@@ -1327,6 +1327,7 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
 
         </tbody>
       </table>
+      </div>
       </DndContext>
 
       {selectedTaxDetail && (
@@ -1337,7 +1338,6 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
           onClose={() => setSelectedTaxDetail(null)}
         />
       )}
-      </div>
     </div>
   );
 }
