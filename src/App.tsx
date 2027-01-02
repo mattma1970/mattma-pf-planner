@@ -56,7 +56,7 @@ function App() {
   );
 
   // Saved scenarios (overlay library) and the non-destructive preview selection.
-  const { scenarios, save: saveScenarioAction, remove: removeScenario, refresh: refreshScenarios } = useScenarios();
+  const { scenarios, save: saveScenarioAction, remove: removeScenario, refresh: refreshScenarios, setColor: updateScenarioColor } = useScenarios();
   const [activeTab, setActiveTab] = useState<'plan' | 'scenarios'>('plan');
   const [previewScenarioId, setPreviewScenarioId] = useState<string | null>(null);
 
@@ -286,6 +286,7 @@ function App() {
               startYear={startYear}
               endYear={endYear}
               onDeleteScenario={handleDeleteScenario}
+              onUpdateColor={updateScenarioColor}
             />
           </div>
           {/* Docked AI chat: stays mounted while the tab is open so history persists. */}

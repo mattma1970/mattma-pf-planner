@@ -14,12 +14,14 @@ export function ScenariosTab({
   startYear,
   endYear,
   onDeleteScenario,
+  onUpdateColor,
 }: {
   plan: PlanData | null;
   scenarios: SavedScenario[];
   startYear: number;
   endYear: number;
   onDeleteScenario: (id: string) => void;
+  onUpdateColor: (id: string, color: string) => void;
 }) {
   const [metric, setMetric] = useState<CompareMetric>('totalLiquidAssets');
   // All scenarios are selected by default; newly saved ones appear selected.
@@ -87,10 +89,20 @@ export function ScenariosTab({
                       className="h-3.5 w-3.5 accent-blue-600"
                       title="Include in comparison"
                     />
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    {/* Clicking the swatch opens the native colour picker. */}
+                    <label
+                      className="relative h-3 w-3 shrink-0 cursor-pointer rounded-full ring-offset-1 hover:ring-2 hover:ring-gray-400"
                       style={{ backgroundColor: s.color ?? '#2563eb' }}
-                    />
+                      title={`Change colour for ${s.name}`}
+                    >
+                      <input
+                        type="color"
+                        value={s.color ?? '#2563eb'}
+                        onChange={(e) => onUpdateColor(s.id, e.target.value)}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        aria-label={`Change colour for ${s.name}`}
+                      />
+                    </label>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-medium text-gray-800" title={s.name}>
                         {s.name}

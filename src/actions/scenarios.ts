@@ -5,6 +5,18 @@ import type { SavedScenario, ScenarioOverlay } from '../scenarios';
 
 const CHART_COLORS = ['#2563eb', '#d97706', '#059669', '#dc2626', '#7c3aed', '#0891b2', '#c026d3', '#65a30d'];
 
+/**
+ * Pick a colour for a new scenario: the first palette colour not already used by an
+ * existing scenario. Index-based assignment (length % palette) collides whenever a
+ * scenario is deleted and re-added, so prefer uniqueness; fall back to cycling only
+ * when the palette is exhausted.
+ */
+export function nextScenarioColor(existing: Pick<SavedScenario, 'color'>[]): string {
+  const used = new Set(existing.map((s) => s.color).filter((c): c is string => Boolean(c)));
+  const unused = CHART_COLORS.find((c) => !used.has(c));
+  return unused ?? CHART_COLORS[existing.length % CHART_COLORS.length];
+}
+
 export async function getScenarios(): Promise<SavedScenario[]> {
   return repository.getScenarios();
 }
@@ -19,7 +31,7 @@ export async function saveScenario(overlay: ScenarioOverlay, basePlan: PlanData,
     description: description ?? overlay.description,
     overlay,
     basePlanHash: hashPlan(basePlan),
-    color: CHART_COLORS[existing.length % CHART_COLORS.length],
+    color: nextScenarioColor(existing),
     createdAt: now,
     updatedAt: now,
   };

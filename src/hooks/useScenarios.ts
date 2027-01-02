@@ -41,5 +41,10 @@ export function useScenarios() {
     await refresh();
   };
 
-  return { scenarios, loading, error, refresh, save, remove, rename };
+  const setColor = async (id: string, color: string) => {
+    await scenarioActions.updateScenario(id, { color });
+    await refresh();
+  };
+
+  return { scenarios, loading, error, refresh, save, remove, rename, setColor };
 }
