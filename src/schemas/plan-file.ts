@@ -7,7 +7,10 @@ import { AssumptionsSchema } from './assumption';
 import { SettingsSchema } from './settings';
 
 // Current schema version - increment when making breaking changes
-export const CURRENT_PLAN_VERSION = 1;
+// v2: epoch account growth overrides became self-contained GrowthProfiles (with an
+//     explicit calculation basis) instead of bare scalars interpreted through the
+//     account's live profile. See the v1→v2 migration in data/plan-file.ts.
+export const CURRENT_PLAN_VERSION = 2;
 
 // Plan file metadata
 export const PlanFileMetadataSchema = z.object({

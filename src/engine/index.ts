@@ -14,6 +14,6 @@ export type {
   EpochOverrideInfo,
 } from './assumption-resolution';
 export { resolveAssumptionForYear } from './assumptions';
-export { isAccountActive, projectAccountValue, handleAccountTransfer } from './accounts';
+export { isAccountActive, projectAccountValue, calculateGrowthRate, handleAccountTransfer } from './accounts';
 export { calculateForecast } from './forecast';
 export type { ForecastInput } from './forecast';

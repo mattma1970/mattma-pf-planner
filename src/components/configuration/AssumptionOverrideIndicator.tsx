@@ -5,7 +5,9 @@ import {
   assumptionCoverage,
   listEpochOverrides,
   type AssumptionField,
+  type AssumptionValue,
 } from '../../engine/assumption-resolution';
+import { describeGrowthProfile } from '../../lib/format-growth';
 
 /** Format a decimal rate as a percentage, e.g. 0.03 -> "3%", 0.0314 -> "3.14%". */
 export function formatPercent(value: number): string {
@@ -27,8 +29,12 @@ interface AssumptionOverrideIndicatorProps {
   accountValueLabel: string;
   /** Plan horizon, used to describe which years the account value still governs. */
   planYears?: { startYear: number; endYear: number };
-  /** Formatter for override values; defaults to formatPercent. */
-  formatValue?: (value: number) => string;
+  /**
+   * Formatter for override values. Growth overrides carry a full GrowthProfile
+   * (basis included); return-rate overrides are plain decimals. The default
+   * formatter dispatches on the value's shape.
+   */
+  formatValue?: (value: AssumptionValue) => string;
   /** Called when the user clicks "Edit epochs". */
   onViewEpoch?: (epochId: string) => void;
 }
@@ -48,7 +54,8 @@ export function AssumptionOverrideIndicator({
   epochs,
   accountValueLabel,
   planYears,
-  formatValue = formatPercent,
+  formatValue = (value) =>
+    typeof value === 'number' ? formatPercent(value) : describeGrowthProfile(value),
   onViewEpoch,
 }: AssumptionOverrideIndicatorProps) {
   const [open, setOpen] = useState(false);
