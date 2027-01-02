@@ -15,6 +15,8 @@ export const SavedScenarioSchema = z.object({
   basePlanHash: z.string(),
   /** Chart line colour (hex). */
   color: z.string().optional(),
+  /** Manual display order (ascending). Scenarios without it sort first, newest first. */
+  order: z.number().int().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });

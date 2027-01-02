@@ -15,6 +15,8 @@ export function ScenariosTab({
   endYear,
   onDeleteScenario,
   onUpdateColor,
+  onUpdateDescription,
+  onReorder,
 }: {
   plan: PlanData | null;
   scenarios: SavedScenario[];
@@ -22,10 +24,18 @@ export function ScenariosTab({
   endYear: number;
   onDeleteScenario: (id: string) => void;
   onUpdateColor: (id: string, color: string) => void;
+  onUpdateDescription?: (id: string, description: string) => void;
+  /** Persist a new full display order (first id = top of the list). */
+  onReorder?: (orderedIds: string[]) => void;
 }) {
   const [metric, setMetric] = useState<CompareMetric>('totalLiquidAssets');
   // All scenarios are selected by default; newly saved ones appear selected.
   const [deselected, setDeselected] = useState<Set<string>>(new Set());
+  // Hovering a scenario thickens its line in the comparison chart.
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  // Inline description editing: which scenario is being edited, and its draft.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [descDraft, setDescDraft] = useState('');
 
   const selected = useMemo(
     () => scenarios.filter((s) => !deselected.has(s.id)),
@@ -65,7 +75,7 @@ export function ScenariosTab({
         </label>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[280px_1fr]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[420px_1fr]">
         <aside className="rounded-lg border border-gray-200 bg-white p-3">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
             Saved scenarios
@@ -77,21 +87,34 @@ export function ScenariosTab({
             </p>
           ) : (
             <ul className="space-y-1.5">
-              {scenarios.map((s) => {
+              {scenarios.map((s, index) => {
                 const issues = plan ? validateOverlayReferences(s.overlay, plan) : [];
                 const stale = issues.length > 0;
+                const isEditing = editingId === s.id;
+                const move = (direction: -1 | 1) => {
+                  const target = index + direction;
+                  if (target < 0 || target >= scenarios.length || !onReorder) return;
+                  const ids = scenarios.map((x) => x.id);
+                  [ids[index], ids[target]] = [ids[target], ids[index]];
+                  onReorder(ids);
+                };
                 return (
-                  <li key={s.id} className="flex items-center gap-2">
+                  <li
+                    key={s.id}
+                    className="flex items-start gap-2 rounded px-1 py-0.5 hover:bg-gray-50"
+                    onMouseEnter={() => setHoveredId(s.id)}
+                    onMouseLeave={() => setHoveredId((h) => (h === s.id ? null : h))}
+                  >
                     <input
                       type="checkbox"
                       checked={!deselected.has(s.id)}
                       onChange={() => toggle(s.id)}
-                      className="h-3.5 w-3.5 accent-blue-600"
+                      className="mt-0.5 h-3.5 w-3.5 accent-blue-600"
                       title="Include in comparison"
                     />
                     {/* Clicking the swatch opens the native colour picker. */}
                     <label
-                      className="relative h-3 w-3 shrink-0 cursor-pointer rounded-full ring-offset-1 hover:ring-2 hover:ring-gray-400"
+                      className="relative mt-0.5 h-3 w-3 shrink-0 cursor-pointer rounded-full ring-offset-1 hover:ring-2 hover:ring-gray-400"
                       style={{ backgroundColor: s.color ?? '#2563eb' }}
                       title={`Change colour for ${s.name}`}
                     >
@@ -104,15 +127,75 @@ export function ScenariosTab({
                       />
                     </label>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium text-gray-800" title={s.name}>
-                        {s.name}
-                      </p>
+                      <div className="flex items-center gap-1">
+                        <p className="min-w-0 flex-1 truncate text-xs font-medium text-gray-800" title={s.name}>
+                          {s.name}
+                        </p>
+                        {onReorder && (
+                          <span className="flex shrink-0 flex-col" title="Reorder — matches the chart legend order">
+                            <button
+                              onClick={() => move(-1)}
+                              disabled={index === 0}
+                              aria-label={`Move ${s.name} up`}
+                              className="-mb-1 rounded px-1 text-[9px] leading-tight text-gray-400 hover:bg-gray-200 hover:text-gray-700 disabled:opacity-25 disabled:hover:bg-transparent"
+                            >
+                              ▲
+                            </button>
+                            <button
+                              onClick={() => move(1)}
+                              disabled={index === scenarios.length - 1}
+                              aria-label={`Move ${s.name} down`}
+                              className="-mt-1 rounded px-1 text-[9px] leading-tight text-gray-400 hover:bg-gray-200 hover:text-gray-700 disabled:opacity-25 disabled:hover:bg-transparent"
+                            >
+                              ▼
+                            </button>
+                          </span>
+                        )}
+                      </div>
                       {stale && (
                         <p
                           className="truncate text-[10px] text-amber-600"
                           title={issues.join('\n')}
                         >
                           ⚠ Stale — plan changed since saving
+                        </p>
+                      )}
+                      {isEditing ? (
+                        <textarea
+                          autoFocus
+                          value={descDraft}
+                          onChange={(e) => setDescDraft(e.target.value)}
+                          onBlur={() => {
+                            onUpdateDescription?.(s.id, descDraft);
+                            setEditingId(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setEditingId(null);
+                            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                              onUpdateDescription?.(s.id, descDraft);
+                              setEditingId(null);
+                            }
+                          }}
+                          rows={3}
+                          aria-label={`Description for ${s.name}`}
+                          placeholder="Describe this scenario… (Esc to cancel, ⌘/Ctrl+Enter or click away to save)"
+                          className="mt-0.5 w-full resize-y rounded border border-blue-300 px-1.5 py-1 text-[11px] leading-snug focus:outline-none focus:ring-1 focus:ring-blue-400"
+                        />
+                      ) : (
+                        <p
+                          onClick={() => {
+                            if (!onUpdateDescription) return;
+                            setDescDraft(s.description ?? '');
+                            setEditingId(s.id);
+                          }}
+                          title={onUpdateDescription ? 'Click to edit description' : undefined}
+                          className={`mt-0.5 break-words whitespace-pre-wrap text-[11px] leading-snug ${
+                            s.description
+                              ? 'text-gray-500'
+                              : 'italic text-gray-300 ' + (onUpdateDescription ? 'cursor-text hover:text-gray-400' : '')
+                          }`}
+                        >
+                          {s.description || (onUpdateDescription ? 'Add description…' : 'No description')}
                         </p>
                       )}
                     </div>
@@ -139,6 +222,7 @@ export function ScenariosTab({
             metric={metric}
             startYear={startYear}
             endYear={endYear}
+            hoveredScenarioId={hoveredId}
           />
         </div>
       </div>
