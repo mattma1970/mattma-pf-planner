@@ -12,8 +12,8 @@ A web application for Australian financial planning with scenario analysis.
 - **Assumptions Management**: Configure CPI, investment growth, and superannuation growth rates
 - **Charts**: Net worth over time and income vs expenses visualizations
 - **Local Persistence**: Data saved in browser (IndexedDB)
-- **AI Scenario Chat** (optional): Experimental chat panel that proposes plan changes as overlays you review before applying — runs against any OpenAI-compatible endpoint, including a fully local model (see below)
-- **Scenarios tab**: Save proposed overlays to a scenario library, compare them side-by-side against the live plan on a multi-line chart (net worth, liquid assets, total assets, income, expenses), and preview any saved scenario in the spreadsheet without touching the stored plan
+- **AI Scenario Chat** (optional): Experimental chat panel that proposes plan changes as overlays you review before applying — runs against any OpenAI-compatible endpoint, including a fully local model (see below). Conversation history persists across tabs and reloads, with configurable context-window management (see below)
+- **Scenarios tab**: Save proposed overlays to a scenario library, compare them side-by-side against the live plan on a multi-line chart (net worth, liquid assets, total assets, income, expenses), and preview any saved scenario in the spreadsheet without touching the stored plan. Scenario descriptions are editable inline, scenarios can be reordered to line up with the chart legend, and hovering a scenario doubles its chart line thickness so it's easy to identify
 
 ## Getting Started
 
@@ -84,6 +84,13 @@ smaller machine works via mmap, at the cost of slower first tokens).
 3. **Connect the app**: open **AI Scenario Chat** → ⚙️ (LLM settings) and set:
    - **Endpoint**: `http://localhost:8080/v1`
    - **Model**: `qwen4-35b-a3b` (any name works; llama-server ignores it)
+
+### Conversation history & context window
+
+- **History persists**: the conversation is saved to browser storage, so navigating away from the Scenarios tab or reloading the page doesn't lose it — the chat reopens with the transcript intact.
+- **Context window management**: only the most recent N conversation turns are sent to the model (default **2**). Configure it in ⚙️ (LLM settings) under *"Conversation turns retained in context"*. Older turns stay visible in the transcript but are **greyed out** to show they're not part of the AI's context.
+- **Context-used indicator**: the chat header shows a *"Context used"* bar — tokens used / context window and a percentage. It uses the exact prompt-token count reported by the model server after each reply, falling back to a rough estimate (≈4 chars/token) beforehand.
+- **Non-overlapping epochs**: the AI is instructed to keep the epoch timeline overlap-free — if a new epoch overlaps an existing one, the existing epoch is adjusted or split so the new request takes priority over the years it covers.
 
 ### Script options
 
