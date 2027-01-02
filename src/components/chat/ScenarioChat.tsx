@@ -18,6 +18,16 @@ import {
   type ChatMessage,
   type LlmConfig,
 } from '../../services/llm-client';
+import {
+  clearChatHistory,
+  computeContextStart,
+  loadChatHistory,
+  loadTurnsToRetain,
+  maxEntryIdNumber,
+  saveChatHistory,
+  saveTurnsToRetain,
+  type ChatEntry,
+} from '../../services/chat-history';
 
 interface ScenarioChatProps {
   isOpen: boolean;
@@ -32,18 +42,6 @@ interface ScenarioChatProps {
   variant?: 'overlay' | 'docked';
   /** When provided, proposal cards get a "Save as scenario" action. */
   onSaveScenario?: (overlay: ScenarioOverlay) => Promise<unknown> | void;
-}
-
-interface ChatEntry {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  overlay?: ScenarioOverlay;
-  preview?: { baselineFinal: number; scenarioFinal: number } | null;
-  applied?: boolean;
-  discarded?: boolean;
-  failed?: boolean;
-  saved?: boolean;
 }
 
 const money = (n: number): string =>
@@ -137,6 +135,7 @@ function Message({
   onDiscard,
   onSave,
   saving,
+  dimmed,
 }: {
   entry: ChatEntry;
   plan: PlanData | null;
@@ -145,10 +144,12 @@ function Message({
   onDiscard: (entry: ChatEntry) => void;
   onSave?: (entry: ChatEntry) => void;
   saving?: boolean;
+  /** True when this entry falls outside the LLM context window (kept for display only). */
+  dimmed?: boolean;
 }) {
   if (entry.role === 'user') {
     return (
-      <div className="flex justify-end">
+      <div className={`flex justify-end ${dimmed ? 'opacity-40' : ''}`} title={dimmed ? 'Not included in the AI context' : undefined}>
         <div className="max-w-[85%] rounded-lg bg-blue-600 px-3 py-2 text-xs text-white whitespace-pre-wrap">
           {entry.content}
         </div>
@@ -156,7 +157,7 @@ function Message({
     );
   }
   return (
-    <div className="space-y-2">
+    <div className={`space-y-2 ${dimmed ? 'opacity-40' : ''}`} title={dimmed ? 'Not included in the AI context' : undefined}>
       {entry.content && (
         <div
           className={`max-w-[95%] rounded-lg px-3 py-2 text-xs whitespace-pre-wrap ${
@@ -182,7 +183,9 @@ function Message({
 }
 
 export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onApplied, variant = 'overlay', onSaveScenario }: ScenarioChatProps) {
-  const [entries, setEntries] = useState<ChatEntry[]>([]);
+  // Restore the conversation from localStorage so navigating away from the
+  // Scenarios tab (which unmounts this docked chat) doesn't lose history.
+  const [entries, setEntries] = useState<ChatEntry[]>(() => loadChatHistory());
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
@@ -190,13 +193,32 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
   const [config, setConfig] = useState<LlmConfig>(() => loadLlmConfig());
   const [showConfig, setShowConfig] = useState(false);
   const [configDraft, setConfigDraft] = useState<LlmConfig | null>(null);
+  const [turnsToRetain, setTurnsToRetain] = useState<number>(() => loadTurnsToRetain());
+  const [turnsDraft, setTurnsDraft] = useState<string>('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
   const nextId = () => `entry-${++counter.current}`;
 
+  // Resume id numbering above any restored entries so new ids never collide.
+  useEffect(() => {
+    counter.current = Math.max(counter.current, maxEntryIdNumber(loadChatHistory()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Mirror the conversation into localStorage on every change.
+  useEffect(() => {
+    saveChatHistory(entries);
+  }, [entries]);
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [entries, busy]);
+
+  /** Index of the first entry inside the context window; earlier entries are display-only. */
+  const contextStart = useMemo(
+    () => computeContextStart(entries, turnsToRetain),
+    [entries, turnsToRetain],
+  );
 
   const computePreview = (overlay: ScenarioOverlay) => {
     if (!plan) return null;
@@ -209,11 +231,14 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
     }
   };
 
-  /** Prior conversation as LLM messages. Overlay proposals are re-serialised so the
+  /** Prior conversation as LLM messages. Only the most recent `turnsToRetain`
+   *  user turns are included (the context window); older entries stay visible in
+   *  the transcript but greyed out. Overlay proposals are re-serialised so the
    *  model can see exactly what it proposed on earlier turns. */
   const historyMessages = (): ChatMessage[] => {
     const msgs: ChatMessage[] = [];
-    for (const e of entries) {
+    for (let i = contextStart; i < entries.length; i++) {
+      const e = entries[i];
       if (e.failed) continue;
       let content = e.content;
       if (e.overlay) {
@@ -376,9 +401,22 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
             <p className="text-[11px] text-gray-500">Experimental — proposes overlays for your review before anything is applied</p>
           </div>
           <div className="flex items-center gap-1">
+            {entries.length > 0 && (
+              <button
+                onClick={() => {
+                  setEntries([]);
+                  clearChatHistory();
+                }}
+                title="Clear conversation"
+                className="rounded p-1.5 text-gray-500 hover:bg-gray-100"
+              >
+                🗑
+              </button>
+            )}
             <button
               onClick={() => {
                 setConfigDraft(config);
+                setTurnsDraft(String(turnsToRetain));
                 setShowConfig((v) => !v);
               }}
               title="LLM settings"
@@ -415,15 +453,32 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
                 placeholder="e.g. llama3.1, qwen2.5:14b"
               />
             </label>
+            <label className="block text-[11px] font-medium text-gray-600">
+              Conversation turns retained in context
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={turnsDraft}
+                onChange={(e) => setTurnsDraft(e.target.value)}
+                className="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
+                placeholder="2"
+              />
+            </label>
             <p className="text-[10px] text-gray-400">
-              For Ollama, start the server with OLLAMA_ORIGINS=* so the browser can reach it. Larger instruct models
-              follow the overlay schema far better than small ones.
+              Only the last N user turns (message + reply) are sent to the model; older messages stay visible but
+              greyed out. For Ollama, start the server with OLLAMA_ORIGINS=* so the browser can reach it. Larger
+              instruct models follow the overlay schema far better than small ones.
             </p>
             <div className="flex gap-2">
               <button
                 onClick={() => {
                   saveLlmConfig(configDraft);
                   setConfig(configDraft);
+                  const parsed = parseInt(turnsDraft, 10);
+                  const turns = Number.isFinite(parsed) && parsed >= 1 ? parsed : 2;
+                  saveTurnsToRetain(turns);
+                  setTurnsToRetain(turns);
                   setShowConfig(false);
                 }}
                 className="rounded bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-700"
@@ -453,7 +508,13 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
               </p>
             </div>
           )}
-          {entries.map((e) => (
+          {contextStart > 0 && (
+            <p className="text-center text-[10px] text-gray-400 italic">
+              Earlier messages are outside the context window (last {turnsToRetain}{' '}
+              {turnsToRetain === 1 ? 'turn' : 'turns'} sent to the AI) and are no longer seen by the model.
+            </p>
+          )}
+          {entries.map((e, i) => (
             <Message
               key={e.id}
               entry={e}
@@ -463,6 +524,7 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
               onDiscard={handleDiscard}
               onSave={onSaveScenario ? handleSave : undefined}
               saving={savingId === e.id}
+              dimmed={i < contextStart}
             />
           ))}
           {busy && <div className="animate-pulse text-xs text-gray-400">Assistant is thinking…</div>}
