@@ -94,43 +94,45 @@ export function ScenariosTab({
             Compare saved scenarios against your current plan. Select scenarios below or save new ones from the AI chat.
           </p>
         </div>
-        <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
-          Show metric:
-          <select
-            value={metric}
-            onChange={(e) => setMetric(e.target.value as CompareMetric)}
-            className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs"
-          >
-            {COMPARE_METRICS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex items-center gap-2">
+          {onUpdateMonitors && (
+            <button
+              onClick={() => setMonitorConfigOpen(true)}
+              className="flex items-center gap-1.5 rounded border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              title="Choose accounts to monitor and the rules to check them against in every scenario"
+            >
+              ⚙️ Monitors
+              {monitors.length > 0 ? (
+                <span className="rounded-full bg-blue-100 px-1.5 text-[10px] font-semibold text-blue-700">
+                  {monitors.length}
+                </span>
+              ) : (
+                <span className="text-[10px] text-gray-400">off</span>
+              )}
+            </button>
+          )}
+          <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+            Show metric:
+            <select
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as CompareMetric)}
+              className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs"
+            >
+              {COMPARE_METRICS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[420px_1fr]">
         <aside className="rounded-lg border border-gray-200 bg-white p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-              Saved scenarios
-            </h3>
-            {onUpdateMonitors && (
-              <button
-                onClick={() => setMonitorConfigOpen(true)}
-                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-800"
-                title="Configure which accounts to monitor and the rules to check them against"
-              >
-                ⚙️ Monitors
-                {monitors.length > 0 && (
-                  <span className="rounded-full bg-blue-100 px-1.5 text-[10px] font-semibold text-blue-700">
-                    {monitors.length}
-                  </span>
-                )}
-              </button>
-            )}
-          </div>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Saved scenarios
+          </h3>
           {scenarios.length === 0 ? (
             <p className="text-[11px] leading-relaxed text-gray-400">
               No saved scenarios yet. Describe a what-if in the AI chat, then click
