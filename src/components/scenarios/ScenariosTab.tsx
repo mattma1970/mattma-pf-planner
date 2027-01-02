@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
 import type { PlanData } from '../../schemas/plan-file';
+import type { Account } from '../../schemas/account';
+import type { AccountMonitor } from '../../schemas/monitor';
 import { validateOverlayReferences, type SavedScenario } from '../../scenarios';
-import { ScenarioCompareChart, COMPARE_METRICS, type CompareMetric } from './ScenarioCompareChart';
+import { analyzeMonitoredAccounts, type AccountMonitorOutcome } from '../../scenarios/monitoring';
+import { ScenarioCompareChart, COMPARE_METRICS, forecastWithOverlay, type CompareMetric } from './ScenarioCompareChart';
+import { MonitorPanel } from './MonitorPanel';
+import { MonitorDrilldown } from './MonitorDrilldown';
+import { Modal } from '../ui';
 
 /**
  * The Scenarios tab: a comparison chart of the live plan vs selected saved
@@ -17,6 +23,9 @@ export function ScenariosTab({
   onUpdateColor,
   onUpdateDescription,
   onReorder,
+  accounts = [],
+  monitors = [],
+  onUpdateMonitors,
 }: {
   plan: PlanData | null;
   scenarios: SavedScenario[];
@@ -27,6 +36,11 @@ export function ScenariosTab({
   onUpdateDescription?: (id: string, description: string) => void;
   /** Persist a new full display order (first id = top of the list). */
   onReorder?: (orderedIds: string[]) => void;
+  /** All plan accounts — used for monitor config and display names. */
+  accounts?: Account[];
+  /** Plan-level account monitors (Settings). */
+  monitors?: AccountMonitor[];
+  onUpdateMonitors?: (monitors: AccountMonitor[]) => void;
 }) {
   const [metric, setMetric] = useState<CompareMetric>('totalLiquidAssets');
   // All scenarios are selected by default; newly saved ones appear selected.
@@ -36,6 +50,27 @@ export function ScenariosTab({
   // Inline description editing: which scenario is being edited, and its draft.
   const [editingId, setEditingId] = useState<string | null>(null);
   const [descDraft, setDescDraft] = useState('');
+  // Account monitor config modal + breach drill-down modal.
+  const [monitorConfigOpen, setMonitorConfigOpen] = useState(false);
+  const [drill, setDrill] = useState<{ scenarioName: string; outcome: AccountMonitorOutcome; monitor: AccountMonitor; color?: string } | null>(null);
+
+  const accountNames = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
+
+  // Judge every scenario against the plan-level monitors. Only computed when
+  // monitors exist, so tabs with no monitoring pay nothing.
+  const monitorResults = useMemo(() => {
+    const map = new Map<string, AccountMonitorOutcome[]>();
+    if (!plan || monitors.length === 0) return map;
+    const baseline = forecastWithOverlay(plan, startYear, endYear);
+    for (const s of scenarios) {
+      const f = forecastWithOverlay(plan, startYear, endYear, s.overlay);
+      map.set(
+        s.id,
+        analyzeMonitoredAccounts({ forecast: f, baselineForecast: baseline, monitors, accountNames }),
+      );
+    }
+    return map;
+  }, [plan, scenarios, monitors, startYear, endYear, accountNames]);
 
   const selected = useMemo(
     () => scenarios.filter((s) => !deselected.has(s.id)),
@@ -77,9 +112,25 @@ export function ScenariosTab({
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[420px_1fr]">
         <aside className="rounded-lg border border-gray-200 bg-white p-3">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Saved scenarios
-          </h3>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Saved scenarios
+            </h3>
+            {onUpdateMonitors && (
+              <button
+                onClick={() => setMonitorConfigOpen(true)}
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                title="Configure which accounts to monitor and the rules to check them against"
+              >
+                ⚙️ Monitors
+                {monitors.length > 0 && (
+                  <span className="rounded-full bg-blue-100 px-1.5 text-[10px] font-semibold text-blue-700">
+                    {monitors.length}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
           {scenarios.length === 0 ? (
             <p className="text-[11px] leading-relaxed text-gray-400">
               No saved scenarios yet. Describe a what-if in the AI chat, then click
@@ -198,6 +249,47 @@ export function ScenariosTab({
                           {s.description || (onUpdateDescription ? 'Add description…' : 'No description')}
                         </p>
                       )}
+                      {/* Monitor breach chips (or a clean tick) */}
+                      {(() => {
+                        const outcomes = monitorResults.get(s.id);
+                        if (!outcomes || outcomes.length === 0) return null;
+                        const breaches = outcomes.flatMap((o) =>
+                          o.breaches.map((b) => ({ outcome: o, breach: b })),
+                        );
+                        return (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {breaches.length === 0 ? (
+                              <span className="text-[10px] font-medium text-emerald-600" title="No monitored account breaches a rule in this scenario">
+                                ✓ Monitors OK
+                              </span>
+                            ) : (
+                              breaches
+                                .sort((a, b2) => (a.breach.severity === b2.breach.severity ? 0 : a.breach.severity === 'red' ? -1 : 1))
+                                .map(({ outcome, breach }, i) => (
+                                  <button
+                                    key={i}
+                                    onClick={() =>
+                                      setDrill({
+                                        scenarioName: s.name,
+                                        outcome,
+                                        monitor: monitors.find((m) => m.accountId === outcome.accountId)!,
+                                        color: s.color,
+                                      })
+                                    }
+                                    title={breach.detail}
+                                    className={`max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                      breach.severity === 'red'
+                                        ? 'bg-red-100 text-red-700 hover:bg-red-200'
+                                        : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                                    }`}
+                                  >
+                                    {breach.severity === 'red' ? '🔴' : '🟠'} {breach.label}
+                                  </button>
+                                ))
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                     <button
                       onClick={() => onDeleteScenario(s.id)}
@@ -226,6 +318,32 @@ export function ScenariosTab({
           />
         </div>
       </div>
+
+      {onUpdateMonitors && (
+        <Modal
+          isOpen={monitorConfigOpen}
+          onClose={() => setMonitorConfigOpen(false)}
+          title="Account monitors"
+          size="md"
+        >
+          <MonitorPanel
+            accounts={accounts}
+            monitors={monitors}
+            onUpdateMonitors={onUpdateMonitors}
+          />
+        </Modal>
+      )}
+
+      {drill && (
+        <MonitorDrilldown
+          isOpen
+          onClose={() => setDrill(null)}
+          scenarioName={drill.scenarioName}
+          outcome={drill.outcome}
+          monitor={drill.monitor}
+          color={drill.color}
+        />
+      )}
     </div>
   );
 }
