@@ -100,8 +100,8 @@ export function parseTokenUsage(usage: { prompt_tokens?: unknown; completion_tok
 
 /** Rough token estimate (~4 characters per token) — used only when the server does
  *  not report real usage, e.g. to preview context pressure before the first reply. */
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
+export function estimateTokens(text: string | undefined | null): number {
+  return Math.ceil((text?.length ?? 0) / 4);
 }
 
 /** Estimated tokens for a full request: message contents plus ~4 tokens of

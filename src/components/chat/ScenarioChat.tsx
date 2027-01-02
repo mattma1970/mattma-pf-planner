@@ -270,7 +270,7 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
     }
     if (!plan || entries.length === 0) return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    const est = estimateMessagesTokens([buildSystemPrompt(plan), ...historyMessages()]);
+    const est = estimateMessagesTokens([{ role: 'system', content: buildSystemPrompt(plan) }, ...historyMessages()]);
     return { used: est, windowTokens, pct: Math.min(100, Math.round((est / windowTokens) * 100)), exact: false };
   }, [usage, plan, entries, contextStart, config]);
 

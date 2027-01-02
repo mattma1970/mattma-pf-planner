@@ -26,6 +26,11 @@ describe('token estimation', () => {
     expect(estimateTokens('abcde')).toBe(2);
   });
 
+  it('never throws on missing content (regression: blank chat on send)', () => {
+    expect(estimateTokens(undefined)).toBe(0);
+    expect(estimateTokens(null)).toBe(0);
+  });
+
   it('adds per-message overhead when summing a request', () => {
     // Two empty messages: 0 content tokens + 4 framing tokens each.
     expect(estimateMessagesTokens([{ role: 'system', content: '' }, { role: 'user', content: '' }])).toBe(8);
