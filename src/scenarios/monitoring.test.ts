@@ -188,6 +188,20 @@ describe('analyzeMonitoredAccounts — draw rules', () => {
     expect(b.detail).toContain('baseline: 2034');
   });
 
+  it('a guard year suppresses the relative baseline chip (guard is the whole story)', () => {
+    // Scenario draws in 2032 (earlier than the baseline's 2034) but on/after
+    // the 2030 guard — with a guard configured this must be clean, no amber chip.
+    const [outcome] = analyzeMonitoredAccounts({
+      forecast: rmDrawn2032,
+      baselineForecast: rmDrawn2034,
+      monitors: [{ accountId: ACCOUNT_ID, draw: { notBeforeYear: 2030 } }],
+      accountNames: new Map([[ACCOUNT_ID, 'RM']]),
+    });
+    expect(outcome.breaches).toHaveLength(0);
+    expect(outcome.scenarioFirstDrawYear).toBe(2032);
+    expect(outcome.baselineFirstDrawYear).toBe(2034);
+  });
+
   it('a draw on/after the guard year with no baseline breach is clean', () => {
     const [outcome] = analyzeMonitoredAccounts({
       forecast: rmDrawn2032,

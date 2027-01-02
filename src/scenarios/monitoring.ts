@@ -151,6 +151,11 @@ function detectDrawBreach(
     ];
   }
 
+  // With an explicit guard year the guard is the whole story: draws on/after
+  // it are intentional, so the relative baseline comparison is noise and is
+  // skipped. The relative rule only applies when no guard is configured.
+  if (rule.notBeforeYear !== undefined) return [];
+
   // Relative rule: drawn earlier than the baseline does.
   if (baselineFirst !== undefined && scenarioFirst < baselineFirst) {
     const delta = baselineFirst - scenarioFirst;
