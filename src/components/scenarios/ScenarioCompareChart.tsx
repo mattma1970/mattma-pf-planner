@@ -73,12 +73,15 @@ export function ScenarioCompareChart({
   metric,
   startYear,
   endYear,
+  hoveredScenarioId,
 }: {
   plan: PlanData | null;
   scenarios: SavedScenario[];
   metric: CompareMetric;
   startYear: number;
   endYear: number;
+  /** Scenario whose line should be emphasised (hovered in the scenario list). */
+  hoveredScenarioId?: string | null;
 }) {
   const { data, series } = useMemo(() => {
     if (!plan) return { data: [], series: [] as Series[] };
@@ -142,7 +145,7 @@ export function ScenarioCompareChart({
               dataKey={s.key}
               name={s.label}
               stroke={s.color}
-              strokeWidth={s.dashed ? 1.5 : 2}
+              strokeWidth={s.dashed ? 1.5 : s.key === hoveredScenarioId ? 4 : 2}
               strokeDasharray={s.dashed ? '6 3' : undefined}
               dot={false}
             />

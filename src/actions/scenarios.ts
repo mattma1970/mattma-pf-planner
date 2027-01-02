@@ -21,6 +21,20 @@ export async function getScenarios(): Promise<SavedScenario[]> {
   return repository.getScenarios();
 }
 
+/**
+ * Display order: manually ordered scenarios first (ascending `order`), then
+ * never-ordered ones (e.g. freshly saved) newest first. Sorting is stable so
+ * scenarios sharing an order keep their relative order.
+ */
+export function sortScenariosByOrder(data: SavedScenario[]): SavedScenario[] {
+  return [...data].sort((a, b) => {
+    if (a.order !== undefined && b.order !== undefined) return a.order - b.order;
+    if (a.order !== undefined) return 1;
+    if (b.order !== undefined) return -1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
 /** Save an overlay as a named scenario against the current plan. */
 export async function saveScenario(overlay: ScenarioOverlay, basePlan: PlanData, name?: string, description?: string): Promise<SavedScenario> {
   const existing = await repository.getScenarios();

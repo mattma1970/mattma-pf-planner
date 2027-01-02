@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { SavedScenario, ScenarioOverlay } from '../scenarios';
 import * as scenarioActions from '../actions/scenarios';
+import { sortScenariosByOrder } from '../actions/scenarios';
 import type { PlanData } from '../schemas/plan-file';
 
 export function useScenarios() {
@@ -12,9 +13,9 @@ export function useScenarios() {
     try {
       setLoading(true);
       const data = await scenarioActions.getScenarios();
-      // Newest first: recently-saved scenarios are the ones users compare.
-      data.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      setScenarios(data);
+      // Manual order when set; never-ordered scenarios (e.g. freshly saved)
+      // appear first, newest first.
+      setScenarios(sortScenariosByOrder(data));
       setError(null);
     } catch (e) {
       setError(e as Error);
@@ -46,5 +47,22 @@ export function useScenarios() {
     await refresh();
   };
 
-  return { scenarios, loading, error, refresh, save, remove, rename, setColor };
+  const setDescription = async (id: string, description: string) => {
+    await scenarioActions.updateScenario(id, { description: description.trim() });
+    await refresh();
+  };
+
+  /** Persist a new display order (full list of ids, first = top). */
+  const reorder = async (orderedIds: string[]) => {
+    const byId = new Map(scenarios.map((s) => [s.id, s]));
+    await Promise.all(
+      orderedIds.map((id, index) => {
+        const s = byId.get(id);
+        return s && s.order !== index ? scenarioActions.updateScenario(id, { order: index }) : Promise.resolve(undefined);
+      }),
+    );
+    await refresh();
+  };
+
+  return { scenarios, loading, error, refresh, save, remove, rename, setColor, setDescription, reorder };
 }
