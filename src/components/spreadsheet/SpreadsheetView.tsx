@@ -323,19 +323,26 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
     return map;
   }, [events, showEventHighlights]);
 
-  const handleDragEnd = (type: AccountType) => (event: DragEndEvent) => {
+  // Single handler for all four account sections: the dragged account's section
+  // is derived from its id, so one DndContext can wrap the whole table (keeping
+  // dnd-kit's hidden accessibility nodes out of <tbody>, which is invalid HTML).
+  const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (over && active.id !== over.id) {
-      const items = accountsByType[type];
-      const oldIndex = items.findIndex((a) => a.id === active.id);
-      const newIndex = items.findIndex((a) => a.id === over.id);
+    if (!over || active.id === over.id) return;
+    const type = (Object.keys(accountsByType) as AccountType[]).find((t) =>
+      accountsByType[t].some((a) => a.id === active.id),
+    );
+    if (!type) return;
+    const items = accountsByType[type];
+    const oldIndex = items.findIndex((a) => a.id === active.id);
+    const newIndex = items.findIndex((a) => a.id === over.id);
+    if (oldIndex === -1 || newIndex === -1) return;
 
-      const newItems = [...items];
-      const [removed] = newItems.splice(oldIndex, 1);
-      newItems.splice(newIndex, 0, removed);
+    const newItems = [...items];
+    const [removed] = newItems.splice(oldIndex, 1);
+    newItems.splice(newIndex, 0, removed);
 
-      onReorder?.(type, newItems.map((a) => a.id));
-    }
+    onReorder?.(type, newItems.map((a) => a.id));
   };
 
   const colSpan = years.length + 1;
@@ -351,6 +358,7 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
   return (
     <div>
       <WarningsPanel years={years} />
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <div className="overflow-x-auto border border-gray-200 rounded-lg">
       <table className="min-w-full divide-y divide-gray-200">
         <thead>
@@ -410,11 +418,6 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
         </thead>
         <tbody className="bg-white divide-y divide-gray-200">
           {accountsByType.income.length > 0 && (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd('income')}
-            >
               <SortableContext
                 items={accountsByType.income.map((a) => a.id)}
                 strategy={verticalListSortingStrategy}
@@ -433,15 +436,9 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
                   ))}
                 </GroupHeader>
               </SortableContext>
-            </DndContext>
           )}
 
           {accountsByType.expense.length > 0 && (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd('expense')}
-            >
               <SortableContext
                 items={accountsByType.expense.map((a) => a.id)}
                 strategy={verticalListSortingStrategy}
@@ -460,15 +457,9 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
                   ))}
                 </GroupHeader>
               </SortableContext>
-            </DndContext>
           )}
 
           {accountsByType.asset.length > 0 && (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd('asset')}
-            >
               <SortableContext
                 items={accountsByType.asset.map((a) => a.id)}
                 strategy={verticalListSortingStrategy}
@@ -488,15 +479,9 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
                   ))}
                 </GroupHeader>
               </SortableContext>
-            </DndContext>
           )}
 
           {accountsByType.liability.length > 0 && (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd('liability')}
-            >
               <SortableContext
                 items={accountsByType.liability.map((a) => a.id)}
                 strategy={verticalListSortingStrategy}
@@ -515,7 +500,6 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
                   ))}
                 </GroupHeader>
               </SortableContext>
-            </DndContext>
           )}
 
           {taxByPersonDetailed.personIds.length > 0 && (
@@ -1343,6 +1327,7 @@ export function SpreadsheetView({ forecast, accounts, epochs = [], persons = [],
 
         </tbody>
       </table>
+      </DndContext>
 
       {selectedTaxDetail && (
         <TaxDetailPanel
