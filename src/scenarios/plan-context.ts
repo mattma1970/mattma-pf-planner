@@ -12,6 +12,9 @@ export function buildPlanContext(plan: PlanData): unknown {
       name: a.name,
       type: a.type,
       growthProfile: a.growthProfile,
+      // Always shown: the model needs the current opening balance to translate
+      // relative asks ("double the savings") into an absolute accounts.changes.initialValue.
+      initialValue: a.initialValue,
       ...(a.returnRate !== undefined ? { returnRate: a.returnRate } : {}),
       ...(a.interestRate !== undefined ? { interestRate: a.interestRate } : {}),
       ...(a.creditLimit !== undefined ? { creditLimit: a.creditLimit } : {}),

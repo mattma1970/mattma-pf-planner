@@ -44,6 +44,17 @@ describe('ScenarioOverlaySchema', () => {
     expect(r2.success).toBe(true);
   });
 
+  it('accepts initialValue account changes (any account type)', () => {
+    const r = ScenarioOverlaySchema.safeParse({
+      name: 'More savings',
+      accounts: [{ accountId: A, changes: { initialValue: 150000 } }],
+    });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.accounts?.[0].changes.initialValue).toBe(150000);
+    }
+  });
+
   it('rejects unknown event types', () => {
     const r = ScenarioOverlaySchema.safeParse({
       name: 'Bad',

@@ -63,6 +63,19 @@ describe('describeOverlay', () => {
     expect(lines[0]).toContain('$0');
   });
 
+  it('describes an initialValue change in dollars', () => {
+    const lines = describeOverlay(
+      parse({
+        name: 'Bigger savings',
+        accounts: [{ accountId: A, changes: { initialValue: 150000 } }],
+      }),
+      baseline,
+    );
+    expect(lines[0]).toContain('Growth Fund');
+    expect(lines[0]).toContain('initialValue');
+    expect(lines[0]).toContain('150,000');
+  });
+
   it('describes person and CPI changes', () => {
     const lines = describeOverlay(
       parse({ name: 'Mix', persons: [{ personId: P, retirementYear: 2030 }], assumptions: { cpi: { baseValue: 0.03 } } }),

@@ -34,6 +34,10 @@ export const OverlayAccountChangeSchema = z.object({
       interestRate: z.number().optional(),
       /** Liability borrowable cap in dollars. 0 models "product unavailable" (no further draws). */
       creditLimit: z.number().optional(),
+      /** Opening balance in dollars at the plan's first forecast year. Relevant for every
+       *  account type: assets/liabilities/super open from it, income/expense accounts use it
+       *  as the prior-year inflow baseline. */
+      initialValue: z.number().optional(),
       growthProfile: GrowthProfileSchema.optional(),
     })
     .refine(hasKeys, 'changes must include at least one field'),

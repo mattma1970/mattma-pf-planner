@@ -30,7 +30,7 @@ export function buildSystemPrompt(plan: PlanData): string {
     "modify": [{ "eventId", "changes": <partial event fields> }],
     "remove": ["<eventId>"]
   },
-  "accounts": [{ "accountId", "changes": { "returnRate"?, "interestRate"?, "creditLimit"?, "growthProfile"? } }],
+  "accounts": [{ "accountId", "changes": { "returnRate"?, "interestRate"?, "creditLimit"?, "initialValue"?, "growthProfile"? } }],
   // GrowthProfile = { "type": "fixed", "rate": number }
   //              | { "type": "cpiLinked", "operation": "add"|"subtract"|"multiply", "value": number }
   //              | { "type": "increasing"|"decreasing", "rate": number, "changePerYear": number }
@@ -50,6 +50,7 @@ export function buildSystemPrompt(plan: PlanData): string {
 - Tax or statutory changes \u2192 express via event taxTreatmentType / taxFundedFromAccountId or superContribution config. The plan has no global tax-rate field: if the requested change maps to no lever, SAY SO rather than inventing one.
 - Permanent rate/profile changes \u2192 accounts.changes; temporary changes \u2192 epochs. An unscoped "set X's rate to y%" is permanent/account-level per the precedence rule above, even if epochs already override that account.
 - Liability terms change (e.g. "loan rate rises", "reverse mortgage is no longer available", "can't borrow more") \u2192 accounts.changes on the liability: interestRate for the rate, creditLimit for borrowable capacity. creditLimit is DOLLARS, not a decimal rate. Setting creditLimit to 0 means no further draws are possible \u2014 the standard way to model a product being unavailable (overlays cannot remove accounts). Note an existing balance still accrues interest; if the user wants the product to never have existed at all, say so in your explanation.
+- Opening balance change (e.g. "start with $50k more in savings", "the offset account actually has $120k") \u2192 accounts.changes.initialValue in DOLLARS. This is the balance at the plan's first forecast year and applies to every account type: assets, liabilities and super open from it; income/expense accounts use it as the prior-year inflow baseline. If the user describes a change relative to the current balance ("double the savings", "add $20k to the fund"), compute the new absolute initialValue from the balance shown in the Current Plan context.
 
 ## Rules
 - Precedence of explicit values: when the user gives an explicit value for an account's rate/assumption (e.g. "set account X's growth rate to 6%") WITHOUT naming a specific epoch or referring to particular years/periods, apply it as an account-level change (accounts.changes). That value is the account's primary value and ranks in importance above all other values — do NOT ask whether existing epoch overrides should be changed, and do NOT create or modify an epoch for such a request. Only create or modify an epoch when the user explicitly names an epoch or refers to particular years (in which case create a new epoch covering that period).
