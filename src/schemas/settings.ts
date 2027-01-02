@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SuperContributionTypeSchema, SuperContributionSourceSchema } from './event';
+import { AccountMonitorSchema } from './monitor';
 
 export const GrowthCalculationMethodSchema = z.enum(['openingBalance', 'averageBalance']);
 export type GrowthCalculationMethod = z.infer<typeof GrowthCalculationMethodSchema>;
@@ -96,6 +97,9 @@ export const SettingsSchema = z.object({
   // forecast result, they are simply hidden from the spreadsheet and charts.
   // Unset means every year from the Opening Balance Year is displayed.
   displayYear: z.number().int().optional(),
+  // Plan-level account monitoring rules applied to the live plan and every
+  // saved scenario (balance thresholds and liability draw guards).
+  monitors: z.array(AccountMonitorSchema).default([]),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -107,4 +111,5 @@ export const defaultSettings: Settings = {
   growthCalculationMethod: 'averageBalance',
   super: defaultSuperSettings,
   companyTaxRate: 0.30,
+  monitors: [],
 };

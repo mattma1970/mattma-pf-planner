@@ -289,6 +289,9 @@ function App() {
               onUpdateColor={updateScenarioColor}
               onUpdateDescription={updateScenarioDescription}
               onReorder={reorderScenarios}
+              accounts={accounts}
+              monitors={settings.monitors}
+              onUpdateMonitors={(monitors) => updateSettings({ monitors })}
             />
           </div>
           {/* Docked AI chat: stays mounted while the tab is open so history persists. */}
