@@ -12,11 +12,13 @@ import {
 } from '../../scenarios';
 import {
   chatComplete,
+  estimateMessagesTokens,
   extractScenariosJson,
   loadLlmConfig,
   saveLlmConfig,
   type ChatMessage,
   type LlmConfig,
+  type TokenUsage,
 } from '../../services/llm-client';
 import {
   clearChatHistory,
@@ -46,6 +48,12 @@ interface ScenarioChatProps {
 
 const money = (n: number): string =>
   new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(n);
+
+const formatTokens = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+/** Colour for the context-usage bar: green while comfortable, amber when tight, red when nearly full. */
+const usageBarColour = (pct: number): string =>
+  pct >= 90 ? 'bg-red-500' : pct >= 70 ? 'bg-amber-500' : 'bg-green-500';
 
 const FENCE_RE = /```(?:scenario|json)\s*\n[\s\S]*?```/g;
 
@@ -195,6 +203,8 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
   const [configDraft, setConfigDraft] = useState<LlmConfig | null>(null);
   const [turnsToRetain, setTurnsToRetain] = useState<number>(() => loadTurnsToRetain());
   const [turnsDraft, setTurnsDraft] = useState<string>('');
+  /** Token usage from the most recent LLM reply, for the context-usage indicator. */
+  const [usage, setUsage] = useState<TokenUsage | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
   const nextId = () => `entry-${++counter.current}`;
@@ -249,6 +259,21 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
     return msgs;
   };
 
+  /** Context pressure for the indicator: exact prompt-token count once the server
+   *  has reported usage, otherwise a rough estimate of system prompt + history. */
+  const contextUsage = useMemo(() => {
+    const windowTokens = config.contextWindowTokens;
+    if (!Number.isFinite(windowTokens) || windowTokens <= 0) return null;
+    if (usage) {
+      const pct = Math.min(100, Math.round((usage.promptTokens / windowTokens) * 100));
+      return { used: usage.promptTokens, windowTokens, pct, exact: true };
+    }
+    if (!plan || entries.length === 0) return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const est = estimateMessagesTokens([buildSystemPrompt(plan), ...historyMessages()]);
+    return { used: est, windowTokens, pct: Math.min(100, Math.round((est / windowTokens) * 100)), exact: false };
+  }, [usage, plan, entries, contextStart, config]);
+
   const pushEntries = (...newEntries: ChatEntry[]) => setEntries((prev) => [...prev, ...newEntries]);
 
   const formatZodIssues = (error: { issues: Array<{ path: Array<PropertyKey>; message: string }> }) =>
@@ -269,7 +294,9 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
     ];
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
-        const reply = await chatComplete(config, messages);
+        const completion = await chatComplete(config, messages);
+        const reply = completion.content;
+        if (completion.usage) setUsage(completion.usage);
         const extraction = extractScenariosJson(reply);
 
         if (extraction.kind === 'none') {
@@ -405,6 +432,7 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
               <button
                 onClick={() => {
                   setEntries([]);
+                  setUsage(null);
                   clearChatHistory();
                 }}
                 title="Clear conversation"
@@ -432,6 +460,31 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
           </div>
         </div>
 
+        {/* Context usage indicator */}
+        {contextUsage && (
+          <div
+            className="border-b border-gray-200 px-4 py-1.5"
+            title={
+              contextUsage.exact
+                ? `Prompt tokens reported by the model server for the last request: ${contextUsage.used.toLocaleString()} of ${contextUsage.windowTokens.toLocaleString()}`
+                : `Rough estimate (≈4 chars/token) of system prompt + retained history. Exact counts appear after the first reply.`
+            }
+          >
+            <div className="flex items-center justify-between text-[10px] text-gray-500">
+              <span>Context used{contextUsage.exact ? '' : ' (est.)'}</span>
+              <span>
+                {formatTokens(contextUsage.used)} / {formatTokens(contextUsage.windowTokens)} tokens · {contextUsage.pct}%
+              </span>
+            </div>
+            <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-gray-100">
+              <div
+                className={`h-1 rounded transition-all ${usageBarColour(contextUsage.pct)}`}
+                style={{ width: `${contextUsage.pct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Config panel */}
         {showConfig && configDraft && (
           <div className="space-y-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
@@ -451,6 +504,21 @@ export function ScenarioChat({ isOpen, onClose, plan, startYear, endYear, onAppl
                 onChange={(e) => setConfigDraft({ ...configDraft, model: e.target.value })}
                 className="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
                 placeholder="e.g. llama3.1, qwen2.5:14b"
+              />
+            </label>
+            <label className="block text-[11px] font-medium text-gray-600">
+              Model context window (tokens)
+              <input
+                type="number"
+                min={512}
+                step={512}
+                value={configDraft.contextWindowTokens}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  setConfigDraft({ ...configDraft, contextWindowTokens: Number.isFinite(parsed) && parsed > 0 ? parsed : 0 });
+                }}
+                className="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
+                placeholder="8192"
               />
             </label>
             <label className="block text-[11px] font-medium text-gray-600">

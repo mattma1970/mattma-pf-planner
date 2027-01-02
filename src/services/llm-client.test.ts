@@ -1,5 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { extractScenarioJson, extractScenariosJson } from './llm-client';
+import { estimateMessagesTokens, estimateTokens, extractScenarioJson, extractScenariosJson, parseTokenUsage } from './llm-client';
+
+describe('parseTokenUsage', () => {
+  it('returns usage when both counts are numeric', () => {
+    expect(parseTokenUsage({ prompt_tokens: 1200, completion_tokens: 350 })).toEqual({
+      promptTokens: 1200,
+      completionTokens: 350,
+    });
+  });
+
+  it('returns null when usage is missing', () => {
+    expect(parseTokenUsage(undefined)).toBeNull();
+  });
+
+  it('returns null when either count is not a number', () => {
+    expect(parseTokenUsage({ prompt_tokens: '1200', completion_tokens: 350 })).toBeNull();
+    expect(parseTokenUsage({ prompt_tokens: 1200 })).toBeNull();
+  });
+});
+
+describe('token estimation', () => {
+  it('estimates ~4 characters per token', () => {
+    expect(estimateTokens('')).toBe(0);
+    expect(estimateTokens('abcd')).toBe(1);
+    expect(estimateTokens('abcde')).toBe(2);
+  });
+
+  it('adds per-message overhead when summing a request', () => {
+    // Two empty messages: 0 content tokens + 4 framing tokens each.
+    expect(estimateMessagesTokens([{ role: 'system', content: '' }, { role: 'user', content: '' }])).toBe(8);
+    // One 400-char message: 100 content tokens + 4 overhead.
+    expect(estimateMessagesTokens([{ role: 'user', content: 'x'.repeat(400) }])).toBe(104);
+  });
+});
 
 describe('extractScenarioJson', () => {
   it('parses a fenced scenario block', () => {

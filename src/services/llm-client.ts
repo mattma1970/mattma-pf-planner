@@ -2,6 +2,20 @@ export interface LlmConfig {
   /** OpenAI-compatible base URL, e.g. http://localhost:11434/v1 for Ollama. */
   baseUrl: string;
   model: string;
+  /** Model context window size in tokens, used by the chat's context-usage indicator. */
+  contextWindowTokens: number;
+}
+
+/** Token counts reported by the server for one completion (OpenAI-compatible `usage`). */
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+}
+
+export interface LlmCompletion {
+  content: string;
+  /** Actual token usage when the server reports it; null for servers that omit `usage`. */
+  usage: TokenUsage | null;
 }
 
 export interface ChatMessage {
@@ -9,7 +23,7 @@ export interface ChatMessage {
   content: string;
 }
 
-export const DEFAULT_LLM_CONFIG: LlmConfig = { baseUrl: 'http://localhost:11434/v1', model: '' };
+export const DEFAULT_LLM_CONFIG: LlmConfig = { baseUrl: 'http://localhost:11434/v1', model: '', contextWindowTokens: 8192 };
 const STORAGE_KEY = 'scenario-chat-llm-config';
 
 export function loadLlmConfig(): LlmConfig {
@@ -35,7 +49,11 @@ export function saveLlmConfig(config: LlmConfig): void {
  * llama.cpp server, LM Studio, vLLM...). No streaming and no native tool calling:
  * small local models are far more reliable emitting a JSON block than tool calls.
  */
-export async function chatComplete(config: LlmConfig, messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
+export async function chatComplete(
+  config: LlmConfig,
+  messages: ChatMessage[],
+  signal?: AbortSignal,
+): Promise<LlmCompletion> {
   const model = config.model.trim();
   if (!model) {
     throw new Error('No model configured. Open the chat settings (gear icon) and set a model name.');
@@ -59,12 +77,37 @@ export async function chatComplete(config: LlmConfig, messages: ChatMessage[], s
     const body = await res.text().catch(() => '');
     throw new Error(`LLM server returned HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
   }
-  const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+  };
   const content = json.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || content.length === 0) {
     throw new Error('LLM response contained no message content.');
   }
-  return content;
+  return { content, usage: parseTokenUsage(json.usage) };
+}
+
+/** Extract token usage from an OpenAI-compatible `usage` object, if present and numeric.
+ *  Ollama's /v1 endpoint maps its native counts onto prompt_tokens/completion_tokens. */
+export function parseTokenUsage(usage: { prompt_tokens?: unknown; completion_tokens?: unknown } | undefined): TokenUsage | null {
+  if (!usage) return null;
+  const p = usage.prompt_tokens;
+  const c = usage.completion_tokens;
+  if (typeof p !== 'number' || typeof c !== 'number') return null;
+  return { promptTokens: p, completionTokens: c };
+}
+
+/** Rough token estimate (~4 characters per token) — used only when the server does
+ *  not report real usage, e.g. to preview context pressure before the first reply. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/** Estimated tokens for a full request: message contents plus ~4 tokens of
+ *  per-message framing overhead (role markers, separators). */
+export function estimateMessagesTokens(messages: ChatMessage[]): number {
+  return messages.reduce((sum, m) => sum + estimateTokens(m.content) + 4, 0);
 }
 
 export type ScenarioExtraction =
