@@ -1,5 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useAccounts, usePersons, useForecast, useAssumptions, useEvents, useSettings, useEpochs } from './hooks';
+import { useAccounts, usePersons, useForecast, useAssumptions, useEvents, useSettings, useEpochs, useScenarios } from './hooks';
+import { ScenariosTab } from './components/scenarios/ScenariosTab';
+import { ScenarioDiffPanel } from './components/scenarios/ScenarioDiffPanel';
+import { applyOverlay, validateOverlayReferences } from './scenarios';
+import { calculateForecast } from './engine';
 import { SpreadsheetView } from './components/spreadsheet';
 import { NetWorthChart, IncomeExpenseChart } from './components/charts';
 import { AccountModal, EpochAssumptionsMatrix, EventModal } from './components/configuration';
@@ -51,6 +55,55 @@ function App() {
     [persons, accounts, events, epochs, assumptions, settings],
   );
 
+  // Saved scenarios (overlay library) and the non-destructive preview selection.
+  const { scenarios, save: saveScenarioAction, remove: removeScenario, refresh: refreshScenarios, setColor: updateScenarioColor } = useScenarios();
+  const [activeTab, setActiveTab] = useState<'plan' | 'scenarios'>('plan');
+  const [previewScenarioId, setPreviewScenarioId] = useState<string | null>(null);
+
+  const activeScenario = useMemo(
+    () => scenarios.find((s) => s.id === previewScenarioId) ?? null,
+    [scenarios, previewScenarioId],
+  );
+
+  // Non-destructive preview: the selected scenario's overlay is applied in
+  // memory only — the stored plan in IndexedDB is never touched. The merged plan
+  // (not just its forecast) is what the spreadsheet/charts display, so the
+  // assumptions shown always match the numbers being shown.
+  const previewPlan = useMemo<PlanData | null>(
+    () => (activeScenario && scenarioPlan ? applyOverlay(scenarioPlan, activeScenario.overlay) : null),
+    [activeScenario, scenarioPlan],
+  );
+
+  const previewForecast = useMemo(() => {
+    if (!previewPlan) return null;
+    return filterForecastYears(calculateForecast({ ...previewPlan, startYear, endYear }), settings.displayYear);
+  }, [previewPlan, startYear, endYear, settings.displayYear]);
+
+  const effectiveForecast = previewForecast ?? displayForecast;
+
+  // While previewing a scenario the plan view is read-only: edits/reordering
+  // target the live plan and would be misleading next to scenario numbers.
+  const viewAccounts = (previewPlan?.accounts ?? accounts) as unknown as Account[];
+  const viewEpochs = previewPlan?.epochs ?? epochs;
+  const viewPersons = previewPlan?.persons ?? persons;
+  const viewEvents = (previewPlan?.events ?? events) as unknown as Event[];
+
+  const handleDeleteScenario = async (id: string) => {
+    if (!window.confirm('Delete this saved scenario?')) return;
+    await removeScenario(id);
+    if (previewScenarioId === id) setPreviewScenarioId(null);
+  };
+
+  const handleScenarioChatApplied = () => {
+    refreshAccounts();
+    refreshEvents();
+    refreshEpochs();
+    refreshPersons();
+    refreshAssumptions();
+    refreshForecast();
+    refreshScenarios();
+  };
+
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [showEpochs, setShowEpochs] = useState(false);
@@ -72,7 +125,9 @@ function App() {
   // Events modal sorting: 'tag' (default) groups by tag alphabetically (case-insensitive)
   // with year ascending inside each tag; untagged events sort last. 'year' sorts by year only.
   const sortedEvents = useMemo(() => {
-    const list = [...events];
+    // Uses the preview-merged events when a scenario is selected, so the modal
+    // matches the numbers on screen (read-only in that case).
+    const list = [...viewEvents];
     if (eventSort === 'year') {
       list.sort((a, b) => a.year - b.year);
     } else {
@@ -87,7 +142,7 @@ function App() {
       });
     }
     return list;
-  }, [events, eventSort]);
+  }, [viewEvents, eventSort]);
 
   // Search filter for the events list: matches description, tag, or year (substring, case-insensitive).
   const filteredEvents = useMemo(() => {
@@ -102,7 +157,6 @@ function App() {
   }, [sortedEvents, eventSearch]);
   const [showEventHighlights, setShowEventHighlights] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showScenarioChat, setShowScenarioChat] = useState(false);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
   const [newPersonName, setNewPersonName] = useState('');
   const [newPersonBirthYear, setNewPersonBirthYear] = useState('');
@@ -203,26 +257,52 @@ function App() {
         onShowAssumptions={() => setShowEpochs(true)}
         onShowEvents={() => setShowEvents(true)}
         onShowSettings={() => setShowSettings(true)}
-        onShowScenarios={() => setShowScenarioChat(true)}
+        onShowScenarios={() => setActiveTab('scenarios')}
         onDataChange={handleDataChange}
         showEventHighlights={showEventHighlights}
         onToggleEventHighlights={() => setShowEventHighlights(!showEventHighlights)}
       />
-      <ScenarioChat
-        isOpen={showScenarioChat}
-        onClose={() => setShowScenarioChat(false)}
-        plan={scenarioPlan}
-        startYear={startYear}
-        endYear={endYear}
-        onApplied={() => {
-          refreshAccounts();
-          refreshEvents();
-          refreshEpochs();
-          refreshPersons();
-          refreshAssumptions();
-          refreshForecast();
-        }}
-      />
+      <div className="flex items-center gap-1 border-b border-gray-200 bg-white px-4">
+        {(['plan', 'scenarios'] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`-mb-px border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+              activeTab === tab
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            {tab === 'plan' ? 'Plan' : 'Scenarios'}
+          </button>
+        ))}
+      </div>
+      {activeTab === 'scenarios' && (
+        <div className="flex h-[calc(100vh-93px)]">
+          <div className="flex-1 overflow-y-auto p-4">
+            <ScenariosTab
+              plan={scenarioPlan}
+              scenarios={scenarios}
+              startYear={startYear}
+              endYear={endYear}
+              onDeleteScenario={handleDeleteScenario}
+              onUpdateColor={updateScenarioColor}
+            />
+          </div>
+          {/* Docked AI chat: stays mounted while the tab is open so history persists. */}
+          <ScenarioChat
+            variant="docked"
+            isOpen
+            onClose={() => setActiveTab('plan')}
+            plan={scenarioPlan}
+            startYear={startYear}
+            endYear={endYear}
+            onApplied={handleScenarioChatApplied}
+            onSaveScenario={(overlay) => (scenarioPlan ? saveScenarioAction(overlay, scenarioPlan) : undefined)}
+          />
+        </div>
+      )}
+      {activeTab === 'plan' && (
       <main className="p-4">
         {loading ? (
           <div className="flex items-center justify-center h-64 text-gray-500">
@@ -230,30 +310,66 @@ function App() {
           </div>
         ) : (
           <>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <label className="text-xs font-medium text-gray-600">Viewing:</label>
+              <select
+                value={previewScenarioId ?? ''}
+                onChange={(e) => setPreviewScenarioId(e.target.value || null)}
+                className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs"
+              >
+                <option value="">Live plan</option>
+                {scenarios.map((s) => {
+                  const stale = scenarioPlan ? validateOverlayReferences(s.overlay, scenarioPlan).length > 0 : false;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {stale ? ' ⚠ (stale)' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              {activeScenario && (
+                <span className="inline-flex items-center gap-2 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
+                  <span>
+                    Previewing “{activeScenario.name}” — showing this scenario’s assumptions. Your live plan is unchanged (read-only).
+                  </span>
+                  <button
+                    onClick={() => setPreviewScenarioId(null)}
+                    className="rounded border border-amber-300 bg-white px-1.5 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+                  >
+                    Exit preview
+                  </button>
+                </span>
+              )}
+            </div>
+            {activeScenario && scenarioPlan && (
+              <ScenarioDiffPanel scenario={activeScenario} baseline={scenarioPlan} />
+            )}
             <SpreadsheetView
-              forecast={displayForecast}
-              accounts={accounts as unknown as Account[]}
-              epochs={epochs}
-              persons={persons}
-              events={events as unknown as Event[]}
+              forecast={effectiveForecast}
+              accounts={viewAccounts}
+              epochs={viewEpochs}
+              persons={viewPersons}
+              events={viewEvents}
               showEventHighlights={showEventHighlights}
               eventHighlightColor={settings.eventHighlightColor}
               sectionHeaderColor={settings.sectionHeaderColor}
-              onAccountClick={handleAccountClick}
-              onReorder={(_type, accountIds) => reorderAccounts(accountIds)}
+              onAccountClick={previewPlan ? undefined : handleAccountClick}
+              onReorder={previewPlan ? undefined : (_type, accountIds) => reorderAccounts(accountIds)}
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
               <NetWorthChart
-                forecast={displayForecast}
-                events={events as unknown as Event[]}
-                accounts={accounts as unknown as Account[]}
-                persons={persons}
+                forecast={effectiveForecast}
+                events={viewEvents}
+                accounts={viewAccounts}
+                persons={viewPersons}
               />
-              <IncomeExpenseChart forecast={displayForecast} />
+              <IncomeExpenseChart forecast={effectiveForecast} />
             </div>
           </>
         )}
       </main>
+      )}
       <AccountModal
         isOpen={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}
@@ -270,13 +386,14 @@ function App() {
       <Modal isOpen={showEpochs} onClose={() => setShowEpochs(false)} title="Epochs & Assumptions" size="xl">
         {assumptions && (
           <EpochAssumptionsMatrix
-            epochs={epochs}
-            accounts={accounts as unknown as Account[]}
-            assumptions={assumptions}
+            epochs={viewEpochs}
+            accounts={viewAccounts}
+            assumptions={previewPlan?.assumptions ?? assumptions}
             onSaveEpoch={handleSaveEpoch}
             onCreateEpoch={handleCreateEpoch}
             onDeleteEpoch={handleDeleteEpoch}
             onSaveAssumptions={handleSaveAssumptions}
+            readOnly={!!previewPlan}
           />
         )}
       </Modal>
@@ -326,7 +443,7 @@ function App() {
             </div>
             <Button onClick={handleAddEvent}>Add Event</Button>
           </div>
-          {events.length === 0 ? (
+          {viewEvents.length === 0 ? (
             <p className="text-gray-500 text-center py-4">No events configured</p>
           ) : filteredEvents.length === 0 ? (
             <p className="text-gray-500 text-center py-4">
@@ -349,14 +466,16 @@ function App() {
                       <p className="text-xs text-gray-500 mt-1 whitespace-pre-wrap">{event.notes}</p>
                     )}
                   </div>
-                  <div className="flex gap-2">
-                    <Button variant="secondary" onClick={() => handleEditEvent(event as unknown as Event)}>
-                      Edit
-                    </Button>
-                    <Button variant="danger" onClick={() => handleDeleteEvent(event.id)}>
-                      Delete
-                    </Button>
-                  </div>
+                  {!previewPlan && (
+                    <div className="flex gap-2">
+                      <Button variant="secondary" onClick={() => handleEditEvent(event as unknown as Event)}>
+                        Edit
+                      </Button>
+                      <Button variant="danger" onClick={() => handleDeleteEvent(event.id)}>
+                        Delete
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

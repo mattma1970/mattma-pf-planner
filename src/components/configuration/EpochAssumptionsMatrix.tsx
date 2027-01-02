@@ -1,8 +1,9 @@
 import { Fragment, useState, useEffect } from 'react';
 import { Button } from '../ui';
-import type { Epoch, Account, Assumptions } from '../../schemas';
-import { DEFAULT_EPOCH_COLORS } from '../../schemas/epoch';
+import type { Epoch, Account, Assumptions, GrowthProfile, GrowthOperation } from '../../schemas';
+import { DEFAULT_EPOCH_COLORS, resolveGrowthOverride } from '../../schemas/epoch';
 import { compareEpochsChronologically } from '../../engine/assumption-resolution';
+import { describeGrowthProfile } from '../../lib/format-growth';
 
 interface EpochAssumptionsMatrixProps {
   epochs: Epoch[];
@@ -12,15 +13,30 @@ interface EpochAssumptionsMatrixProps {
   onCreateEpoch: (epoch: Omit<Epoch, 'id'>) => Promise<void>;
   onDeleteEpoch: (id: string) => Promise<void>;
   onSaveAssumptions: (assumptions: Assumptions) => Promise<void>;
+  /** Display-only mode (e.g. scenario preview): values shown, all editing hidden. */
+  readOnly?: boolean;
 }
 
-type AccountField = 'growthRate' | 'returnRate';
+/** Scalar (number) assumption fields editable as plain cells. Growth is a full profile. */
+type AccountField = 'returnRate';
 
 type EditingCell = {
   epochId: string;
   rowKey: string;
   field: 'global' | AccountField;
 } | null;
+
+/** Which growth cell has its profile editor open. */
+type EditingGrowth = { epochId: string; accountId: string } | null;
+
+/** String-backed draft of the growth profile being edited (percentages as typed). */
+type GrowthDraft = {
+  type: 'fixed' | 'cpiLinked' | 'increasing' | 'decreasing';
+  rate: string;
+  operation: GrowthOperation;
+  value: string;
+  changePerYear: string;
+};
 
 const GLOBAL_ROWS = [
   { key: 'cpi', label: 'CPI' },
@@ -37,20 +53,6 @@ function parsePercent(value: string): number | undefined {
   const num = parseFloat(value);
   if (isNaN(num)) return undefined;
   return num / 100;
-}
-
-function getGrowthParamFromProfile(account: Account): number {
-  const profile = account.growthProfile;
-  switch (profile.type) {
-    case 'fixed':
-    case 'increasing':
-    case 'decreasing':
-      return profile.rate;
-    case 'cpiLinked':
-      return profile.value;
-    default:
-      return 0;
-  }
 }
 
 function getGrowthFormulaLabel(account: Account): string {
@@ -86,9 +88,12 @@ export function EpochAssumptionsMatrix({
   onCreateEpoch,
   onDeleteEpoch,
   onSaveAssumptions: _onSaveAssumptions,
+  readOnly = false,
 }: EpochAssumptionsMatrixProps) {
   const [editingCell, setEditingCell] = useState<EditingCell>(null);
   const [editValue, setEditValue] = useState('');
+  const [editingGrowth, setEditingGrowth] = useState<EditingGrowth>(null);
+  const [growthDraft, setGrowthDraft] = useState<GrowthDraft | null>(null);
   const [editingEpochName, setEditingEpochName] = useState<string | null>(null);
   const [epochNameValue, setEpochNameValue] = useState('');
   const [editingEpochYears, setEditingEpochYears] = useState<string | null>(null);
@@ -134,16 +139,127 @@ export function EpochAssumptionsMatrix({
   };
 
   /** The account's own configured value - the fallback when no epoch overrides it. */
-  const getAccountDefaultValue = (accountId: string, field: AccountField): number | undefined => {
+  const getAccountDefaultValue = (accountId: string): number | undefined => {
     const account = accounts.find(a => a.id === accountId);
     if (!account) return undefined;
+    return account.returnRate;
+  };
 
-    if (field === 'growthRate') {
-      return getGrowthParamFromProfile(account);
-    } else if (field === 'returnRate') {
-      return account.returnRate;
+  /**
+   * Resolve what the engine uses for this account's growth in this epoch: the epoch's
+   * own override (a full GrowthProfile, legacy scalars normalised and flagged), else
+   * the most recent earlier epoch's override (carry-forward), else the account's own
+   * profile. Mirrors findGrowthProfileOverride() in the engine.
+   */
+  const getGrowthCellInfo = (
+    epochId: string,
+    accountId: string
+  ): { profile: GrowthProfile; legacy: boolean; overridden: boolean } | undefined => {
+    const own = resolveGrowthOverride(epochs.find(e => e.id === epochId)?.accountAssumptions?.[accountId]);
+    if (own) return { ...own, overridden: true };
+
+    const epochIndex = sortedEpochs.findIndex(e => e.id === epochId);
+    for (let i = epochIndex - 1; i >= 0; i--) {
+      const prev = resolveGrowthOverride(sortedEpochs[i].accountAssumptions?.[accountId]);
+      if (prev) return { ...prev, overridden: false };
     }
-    return undefined;
+
+    const account = accounts.find(a => a.id === accountId);
+    if (!account) return undefined;
+    return { profile: account.growthProfile, legacy: false, overridden: false };
+  };
+
+  /** Seed the profile editor from the epoch's existing override, else the account's own profile. */
+  const openGrowthEditor = (epochId: string, accountId: string) => {
+    const own = resolveGrowthOverride(epochs.find(e => e.id === epochId)?.accountAssumptions?.[accountId]);
+    const seed = own?.profile ?? accounts.find(a => a.id === accountId)?.growthProfile;
+    const type = seed && seed.type !== 'none' ? seed.type : 'fixed';
+    setGrowthDraft({
+      type,
+      rate: seed && 'rate' in seed ? ((seed.rate * 100).toString()) : '',
+      operation: seed && seed.type === 'cpiLinked' ? seed.operation : 'add',
+      value:
+        seed && seed.type === 'cpiLinked'
+          ? seed.operation === 'multiply'
+            ? String(seed.value ?? 1)
+            : ((seed.value ?? 0) * 100).toString()
+          : '',
+      changePerYear: seed && 'changePerYear' in seed ? ((seed.changePerYear ?? 0.005) * 100).toString() : '',
+    });
+    setEditingGrowth({ epochId, accountId });
+  };
+
+  /** Save the draft as a self-contained growthProfile override; clears any legacy scalar. */
+  const saveGrowthOverride = async () => {
+    if (!editingGrowth || !growthDraft) return;
+    const { epochId, accountId } = editingGrowth;
+    const epoch = epochs.find(e => e.id === epochId);
+    if (!epoch) return;
+
+    let profile: GrowthProfile | undefined;
+    const rate = parseFloat(growthDraft.rate);
+    switch (growthDraft.type) {
+      case 'fixed':
+        if (isNaN(rate)) return;
+        profile = { type: 'fixed', rate: rate / 100 };
+        break;
+      case 'cpiLinked': {
+        const value = parseFloat(growthDraft.value);
+        if (isNaN(value)) return;
+        // add/subtract are percentage points; multiply is a plain factor (CPI x factor).
+        profile = {
+          type: 'cpiLinked',
+          operation: growthDraft.operation,
+          value: growthDraft.operation === 'multiply' ? value : value / 100,
+        };
+        break;
+      }
+      case 'increasing':
+      case 'decreasing': {
+        if (isNaN(rate)) return;
+        const change = parseFloat(growthDraft.changePerYear);
+        profile = {
+          type: growthDraft.type,
+          rate: rate / 100,
+          changePerYear: (isNaN(change) ? 0.5 : change) / 100,
+        };
+        break;
+      }
+    }
+    if (!profile) return;
+
+    // Drop any legacy scalar so the profile is the single source of truth.
+    const rest = { ...epoch.accountAssumptions?.[accountId] };
+    delete rest.growthRate;
+    await onSaveEpoch(epochId, {
+      accountAssumptions: {
+        ...(epoch.accountAssumptions ?? {}),
+        [accountId]: { ...rest, growthProfile: profile },
+      },
+    });
+    setEditingGrowth(null);
+    setGrowthDraft(null);
+  };
+
+  /** Remove the epoch's growth override entirely (account profile governs again). */
+  const clearGrowthOverride = async () => {
+    if (!editingGrowth) return;
+    const { epochId, accountId } = editingGrowth;
+    const epoch = epochs.find(e => e.id === epochId);
+    if (!epoch) return;
+
+    const rest = { ...epoch.accountAssumptions?.[accountId] };
+    delete rest.growthProfile;
+    delete rest.growthRate;
+    const next = { ...(epoch.accountAssumptions ?? {}) };
+    if (Object.keys(rest).length > 0) {
+      next[accountId] = rest;
+    } else {
+      delete next[accountId];
+    }
+    await onSaveEpoch(epochId, { accountAssumptions: next });
+    setEditingGrowth(null);
+    setGrowthDraft(null);
   };
 
   /**
@@ -164,7 +280,7 @@ export function EpochAssumptionsMatrix({
       }
     }
 
-    return getAccountDefaultValue(accountId, field);
+    return getAccountDefaultValue(accountId);
   };
 
   /** True only when this epoch sets its own value; an inherited value is not an override here. */
@@ -279,6 +395,7 @@ export function EpochAssumptionsMatrix({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setEditingCell(null);
+        setEditingGrowth(null);
         setEditingEpochName(null);
         setEditingEpochYears(null);
         setShowAddEpoch(false);
@@ -291,7 +408,128 @@ export function EpochAssumptionsMatrix({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [editingCell, editValue]);
 
+  /**
+   * A growth cell: shows the resolved growth profile (basis included, not just a rate),
+   * and editing opens a profile editor whose rows match the selected basis only.
+   */
+  const renderGrowthCell = (epochId: string, accountId: string) => {
+    const info = getGrowthCellInfo(epochId, accountId);
+    const isEditing =
+      !readOnly && editingGrowth?.epochId === epochId && editingGrowth?.accountId === accountId;
+
+    if (isEditing && growthDraft) {
+      const set = (patch: Partial<GrowthDraft>) => setGrowthDraft((d) => (d ? { ...d, ...patch } : d));
+      const inputCls = 'w-16 px-1 py-0.5 text-sm border rounded';
+      return (
+        <div className="flex flex-col gap-1 p-1 min-w-44 bg-white border border-blue-200 rounded shadow-sm">
+          <select
+            value={growthDraft.type}
+            onChange={(e) => set({ type: e.target.value as GrowthDraft['type'] })}
+            className="px-1 py-0.5 text-sm border rounded"
+            aria-label="Growth basis"
+          >
+            <option value="fixed">Fixed rate</option>
+            <option value="cpiLinked">CPI based</option>
+            <option value="increasing">Increasing</option>
+            <option value="decreasing">Decreasing</option>
+          </select>
+
+          {(growthDraft.type === 'fixed' || growthDraft.type === 'increasing' || growthDraft.type === 'decreasing') && (
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                step="0.1"
+                value={growthDraft.rate}
+                onChange={(e) => set({ rate: e.target.value })}
+                className={inputCls}
+                autoFocus
+                placeholder={growthDraft.type === 'fixed' ? 'Rate' : 'Start rate'}
+                aria-label={growthDraft.type === 'fixed' ? 'Rate percent' : 'Starting rate percent'}
+              />
+              <span className="text-xs text-gray-500">%</span>
+            </div>
+          )}
+
+          {(growthDraft.type === 'increasing' || growthDraft.type === 'decreasing') && (
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                step="0.1"
+                value={growthDraft.changePerYear}
+                onChange={(e) => set({ changePerYear: e.target.value })}
+                className={inputCls}
+                placeholder="Change/yr"
+                aria-label="Change per year percent"
+              />
+              <span className="text-xs text-gray-500">%/yr</span>
+            </div>
+          )}
+
+          {growthDraft.type === 'cpiLinked' && (
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-gray-600">CPI</span>
+              <select
+                value={growthDraft.operation}
+                onChange={(e) => set({ operation: e.target.value as GrowthOperation })}
+                className="px-1 py-0.5 text-sm border rounded"
+                aria-label="CPI operation"
+              >
+                <option value="add">+</option>
+                <option value="subtract">−</option>
+                <option value="multiply">×</option>
+              </select>
+              <input
+                type="number"
+                step="0.1"
+                value={growthDraft.value}
+                onChange={(e) => set({ value: e.target.value })}
+                className={inputCls}
+                autoFocus
+                aria-label="CPI adjustment value"
+              />
+              <span className="text-xs text-gray-500">{growthDraft.operation === 'multiply' ? '' : '%'}</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <button onClick={saveGrowthOverride} className="text-green-600 text-xs px-1">Save</button>
+            {info?.overridden && (
+              <button onClick={clearGrowthOverride} className="text-red-600 text-xs px-1">Reset to account</button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const label = info ? `${describeGrowthProfile(info.profile)}${info.legacy ? ' *' : ''}` : '—';
+    const legacyTitle = info?.legacy
+      ? 'Legacy scalar override (v1 plan) — assumed to be an absolute fixed rate. Click to review and convert.'
+      : undefined;
+
+    if (readOnly) {
+      return (
+        <span className="w-full text-left px-2 py-1 text-gray-600" title={legacyTitle}>
+          {label}
+        </span>
+      );
+    }
+
+    return (
+      <button
+        onClick={() => openGrowthEditor(epochId, accountId)}
+        title={legacyTitle}
+        className={`w-full text-left px-2 py-1 rounded hover:bg-gray-100 ${
+          info?.overridden ? 'font-semibold text-blue-700' : 'text-gray-600'
+        }`}
+      >
+        {label}
+      </button>
+    );
+  };
+
   const renderCell = (epochId: string, rowKey: string, field: 'global' | AccountField, value: number | undefined, isOverridden: boolean, readonly: boolean = false) => {
+    // Scenario preview forces every cell read-only regardless of the caller.
+    readonly = readonly || readOnly;
     const isEditing = editingCell?.epochId === epochId && editingCell?.rowKey === rowKey && editingCell?.field === field;
     
     if (isEditing && !readonly) {
@@ -350,13 +588,7 @@ export function EpochAssumptionsMatrix({
               </td>
               {sortedEpochs.map(epoch => (
                 <td key={epoch.id} className="px-2 py-1 text-sm">
-                  {renderCell(
-                    epoch.id,
-                    account.id,
-                    'growthRate',
-                    getAccountFieldValue(epoch.id, account.id, 'growthRate'),
-                    isAccountFieldOverridden(epoch.id, account.id, 'growthRate')
-                  )}
+                  {renderGrowthCell(epoch.id, account.id)}
                 </td>
               ))}
             </tr>
@@ -408,15 +640,19 @@ export function EpochAssumptionsMatrix({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-0.5">
-                    <button
-                      onClick={() => {
-                        setEditingEpochName(epoch.id);
-                        setEpochNameValue(epoch.name);
-                      }}
-                      className="hover:text-blue-600 text-left"
-                    >
-                      {epoch.name}
-                    </button>
+                    {readOnly ? (
+                      <span className="text-left">{epoch.name}</span>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setEditingEpochName(epoch.id);
+                          setEpochNameValue(epoch.name);
+                        }}
+                        className="hover:text-blue-600 text-left"
+                      >
+                        {epoch.name}
+                      </button>
+                    )}
                     {editingEpochYears === epoch.id ? (
                       <div className="flex items-center gap-1">
                         <input
@@ -437,6 +673,10 @@ export function EpochAssumptionsMatrix({
                         />
                         <button onClick={() => handleEpochYearsSave(epoch.id)} className="text-green-600 text-xs">✓</button>
                       </div>
+                    ) : readOnly ? (
+                      <span className="text-xs font-normal text-gray-500 text-left">
+                        {epoch.startYear}–{epoch.endYear}
+                      </span>
                     ) : (
                       <button
                         onClick={() => {
@@ -449,25 +689,27 @@ export function EpochAssumptionsMatrix({
                         {epoch.startYear}–{epoch.endYear}
                       </button>
                     )}
-                    <div className="flex items-center gap-1 mt-1">
-                      <span className="text-xs text-gray-400">Color:</span>
-                      <div className="flex gap-1">
-                        {DEFAULT_EPOCH_COLORS.map(color => (
-                          <button
-                            key={color}
-                            onClick={() => onSaveEpoch(epoch.id, { color })}
-                            className={`w-4 h-4 rounded-full border-2 ${epoch.color === color ? 'border-gray-800' : 'border-transparent'}`}
-                            style={{ backgroundColor: color }}
-                          />
-                        ))}
+                    {!readOnly && (
+                      <div className="flex items-center gap-1 mt-1">
+                        <span className="text-xs text-gray-400">Color:</span>
+                        <div className="flex gap-1">
+                          {DEFAULT_EPOCH_COLORS.map(color => (
+                            <button
+                              key={color}
+                              onClick={() => onSaveEpoch(epoch.id, { color })}
+                              className={`w-4 h-4 rounded-full border-2 ${epoch.color === color ? 'border-gray-800' : 'border-transparent'}`}
+                              style={{ backgroundColor: color }}
+                            />
+                          ))}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
               </th>
             ))}
             <th className="px-3 py-2">
-              {showAddEpoch ? (
+              {readOnly ? null : showAddEpoch ? (
                 <div className="flex flex-col gap-1 text-left">
                   <input
                     type="text"
@@ -535,7 +777,7 @@ export function EpochAssumptionsMatrix({
         </tbody>
       </table>
 
-      {sortedEpochs.length > 1 && (
+      {!readOnly && sortedEpochs.length > 1 && (
         <div className="mt-4 pt-4 border-t">
           <p className="text-xs text-gray-500 mb-2">Delete epoch:</p>
           <div className="flex gap-2 flex-wrap">
@@ -554,8 +796,10 @@ export function EpochAssumptionsMatrix({
 
       <div className="mt-4 pt-4 border-t">
         <p className="text-xs text-gray-500">
-          <span className="font-semibold text-blue-700">Bold blue</span> = overridden for this epoch. 
-          Click any cell to edit. Values inherit from previous epochs or account defaults.
+          <span className="font-semibold text-blue-700">Bold blue</span> = overridden for this epoch; growth overrides are self-contained profiles (basis included).{' '}
+          {'*'} = legacy v1 scalar override, assumed to be an absolute fixed rate — click to review.{readOnly
+            ? ''
+            : ' Click any cell to edit. Values inherit from previous epochs or account defaults.'}
         </p>
       </div>
     </div>

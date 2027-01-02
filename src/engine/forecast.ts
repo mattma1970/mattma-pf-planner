@@ -12,6 +12,7 @@ import type {
   Settings,
   TaxEvent,
   TaxAggregation,
+  GrowthProfile,
   TaxSchedule,
   OffBalanceSheetItem,
   TaxByPerson,
@@ -19,8 +20,8 @@ import type {
 } from '../schemas';
 import { calculateIncomeTax, calculateCapitalGain, type CgtCalculationResult } from './tax';
 import { resolveAssumptionForYear } from './assumptions';
-import { isAccountActive, projectAccountValue, handleAccountTransfer, getAccountAcquisitionYear } from './accounts';
-import { findAccountAssumptionOverride, compareEpochsChronologically } from './assumption-resolution';
+import { isAccountActive, projectAccountValue, calculateGrowthRate, handleAccountTransfer, getAccountAcquisitionYear } from './accounts';
+import { findAccountAssumptionOverride, findGrowthProfileOverride, compareEpochsChronologically } from './assumption-resolution';
 import {
   initializeCarryForwardStatesFromAccounts,
   initializeNonConcessionalCapStatesFromAccounts,
@@ -723,7 +724,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
                 refValue = refAccount.initialValue;
               } else if (refPriorInflows > 0) {
                 const refYearsSinceStart = year - (accountStartYears.get(refAccount.id) ?? year) + 1;
-                const refEpochGrowthOverride = getAccountAssumptionForEpoch(refAccount, year, sortedEpochs, 'growthRate');
+                const refEpochGrowthOverride = getGrowthProfileOverrideForEpoch(refAccount, year, sortedEpochs);
                 refValue = projectAccountValue(refAccount, year, refPriorInflows, resolvedAssumptions, refYearsSinceStart, refEpochGrowthOverride);
               }
             } else {
@@ -737,7 +738,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
           const priorInflows = priorYearInflows.get(account.id) ?? account.initialValue;
           if (priorInflows > 0) {
             const yearsSinceStart = year - (accountStartYears.get(account.id) ?? year) + 1;
-            const epochGrowthOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'growthRate');
+            const epochGrowthOverride = getGrowthProfileOverrideForEpoch(account, year, sortedEpochs);
             projectedValue = projectAccountValue(account, year, priorInflows, resolvedAssumptions, yearsSinceStart, epochGrowthOverride);
           }
         }
@@ -833,17 +834,16 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
         
         let grownBaseValue: number;
         if (account.occursEveryYears) {
-          const epochGrowthOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'growthRate');
-          let rate = 0;
-          if (account.growthProfile.type === 'fixed') {
-            rate = epochGrowthOverride ?? account.growthProfile.rate;
-          } else if (account.growthProfile.type === 'cpiLinked') {
-            const cpiValue = epochGrowthOverride ?? account.growthProfile.value ?? 0;
-            rate = resolvedAssumptions.cpi + cpiValue;
-          }
+          const epochGrowthOverride = getGrowthProfileOverrideForEpoch(account, year, sortedEpochs);
+          const rate = calculateGrowthRate(
+            account.growthProfile,
+            resolvedAssumptions,
+            yearsSinceStart,
+            epochGrowthOverride
+          );
           grownBaseValue = account.initialValue * Math.pow(1 + rate, yearsSinceStart - 1);
         } else if (balanceForGrowth > 0) {
-          const epochGrowthOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'growthRate');
+          const epochGrowthOverride = getGrowthProfileOverrideForEpoch(account, year, sortedEpochs);
           grownBaseValue = projectAccountValue(account, year, balanceForGrowth, resolvedAssumptions, yearsSinceStart, epochGrowthOverride);
         } else {
           grownBaseValue = balanceForGrowth;
@@ -978,7 +978,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
         if (balanceBeforeGrowth <= 0 && result.startValue <= 0) continue;
         
         const yearsSinceStart = year - (accountStartYears.get(account.id) ?? year) + 1;
-        const epochGrowthOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'growthRate');
+        const epochGrowthOverride = getGrowthProfileOverrideForEpoch(account, year, sortedEpochs);
         
         let balanceForGrowth: number;
         if (settings.growthCalculationMethod === 'averageBalance') {
@@ -1566,7 +1566,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
                   refValue = refAccount.initialValue;
                 } else if (refPriorInflows > 0) {
                   const refYearsSinceStart = year - (accountStartYears.get(refAccount.id) ?? year) + 1;
-                  const refEpochGrowthOverride = getAccountAssumptionForEpoch(refAccount, year, sortedEpochs, 'growthRate');
+                  const refEpochGrowthOverride = getGrowthProfileOverrideForEpoch(refAccount, year, sortedEpochs);
                   refValue = projectAccountValue(refAccount, year, refPriorInflows, resolvedAssumptions, refYearsSinceStart, refEpochGrowthOverride);
                 }
               } else {
@@ -1580,7 +1580,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
             const priorInflows = yearStartPriorInflows.get(account.id) ?? account.initialValue;
             if (priorInflows > 0) {
               const yearsSinceStart = year - (accountStartYears.get(account.id) ?? year) + 1;
-              const epochGrowthOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'growthRate');
+              const epochGrowthOverride = getGrowthProfileOverrideForEpoch(account, year, sortedEpochs);
               projectedValue = projectAccountValue(account, year, priorInflows, resolvedAssumptions, yearsSinceStart, epochGrowthOverride);
             }
           }
@@ -1610,17 +1610,16 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
           
           let grownBaseValue: number;
           if (account.occursEveryYears) {
-            const epochGrowthOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'growthRate');
-            let rate = 0;
-            if (account.growthProfile.type === 'fixed') {
-              rate = epochGrowthOverride ?? account.growthProfile.rate;
-            } else if (account.growthProfile.type === 'cpiLinked') {
-              const cpiValue = epochGrowthOverride ?? account.growthProfile.value ?? 0;
-              rate = resolvedAssumptions.cpi + cpiValue;
-            }
+            const epochGrowthOverride = getGrowthProfileOverrideForEpoch(account, year, sortedEpochs);
+            const rate = calculateGrowthRate(
+              account.growthProfile,
+              resolvedAssumptions,
+              yearsSinceStart,
+              epochGrowthOverride
+            );
             grownBaseValue = account.initialValue * Math.pow(1 + rate, yearsSinceStart - 1);
           } else if (balanceForGrowth > 0) {
-            const epochGrowthOverride = getAccountAssumptionForEpoch(account, year, sortedEpochs, 'growthRate');
+            const epochGrowthOverride = getGrowthProfileOverrideForEpoch(account, year, sortedEpochs);
             grownBaseValue = projectAccountValue(account, year, balanceForGrowth, resolvedAssumptions, yearsSinceStart, epochGrowthOverride);
           } else {
             grownBaseValue = balanceForGrowth;
@@ -2255,9 +2254,23 @@ function getAccountAssumptionForEpoch(
   account: Account,
   year: number,
   epochs: Epoch[],
-  field: 'growthRate' | 'returnRate'
+  field: 'returnRate'
 ): number | undefined {
   // Delegates to the shared resolver so the engine and the UI provenance display can
   // never disagree about which value is in effect.
-  return findAccountAssumptionOverride(account.id, year, epochs, field)?.value;
+  const override = findAccountAssumptionOverride(account.id, year, epochs, field);
+  return override ? (override.value as number) : undefined;
+}
+
+/**
+ * The self-contained growth profile override (if any) in effect for an account+year.
+ * Replaces the account's profile wholesale - basis included - so a change to the
+ * account's own profile can never reinterpret an existing override.
+ */
+function getGrowthProfileOverrideForEpoch(
+  account: Account,
+  year: number,
+  epochs: Epoch[],
+): GrowthProfile | undefined {
+  return findGrowthProfileOverride(account.id, year, epochs)?.profile;
 }

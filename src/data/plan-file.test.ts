@@ -111,3 +111,109 @@ describe('parsePlanFile', () => {
     }
   });
 });
+
+describe('v1 → v2 migration', () => {
+  const ACC = '11111111-1111-4111-8111-111111111111';
+
+  /** Wrap plan data in a plan file envelope at the given version. */
+  function planFileAt(version: number, data: Record<string, unknown>) {
+    return JSON.stringify({
+      metadata: { version, exportedAt: new Date().toISOString() },
+      data: { ...validMigrationPlanData, ...data },
+    });
+  }
+
+  const validMigrationPlanData = {
+    persons: [],
+    accounts: [],
+    events: [],
+    epochs: [],
+    assumptions: { cpi: { baseValue: 0.025 } },
+    settings: {},
+  };
+
+  it('converts a legacy scalar growthRate into a fixed-rate growthProfile', () => {
+    const planFile = planFileAt(1, {
+      epochs: [
+        {
+          id: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          name: 'Phase A',
+          startYear: 2026,
+          endYear: 2030,
+          accountAssumptions: {
+            [ACC]: { growthRate: 0.05, returnRate: 0.07 },
+          },
+        },
+      ],
+    });
+
+    const result = parsePlanFile(planFile);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      const assumption = result.data.epochs[0].accountAssumptions?.[ACC];
+      // The scalar becomes an absolute fixed-rate profile... 
+      expect(assumption?.growthProfile).toEqual({ type: 'fixed', rate: 0.05 });
+      // ...the legacy key is gone... 
+      expect(assumption?.growthRate).toBeUndefined();
+      // ...and unrelated fields survive untouched.
+      expect(assumption?.returnRate).toBe(0.07);
+    }
+  });
+
+  it('leaves epochs without growth overrides (and other fields) untouched', () => {
+    const planFile = planFileAt(1, {
+      epochs: [
+        {
+          id: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          name: 'No overrides',
+          startYear: 2026,
+          endYear: 2030,
+        },
+        {
+          id: '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          name: 'Return only',
+          startYear: 2031,
+          endYear: 2035,
+          accountAssumptions: {
+            [ACC]: { returnRate: 0.06 },
+          },
+        },
+      ],
+    });
+
+    const result = parsePlanFile(planFile);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.epochs[0].accountAssumptions).toBeUndefined();
+      const assumption = result.data.epochs[1].accountAssumptions?.[ACC];
+      expect(assumption?.returnRate).toBe(0.06);
+      expect(assumption?.growthProfile).toBeUndefined();
+    }
+  });
+
+  it('parses a v2 file with explicit profiles unchanged', () => {
+    const planFile = planFileAt(CURRENT_PLAN_VERSION, {
+      epochs: [
+        {
+          id: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          name: 'Phase A',
+          startYear: 2026,
+          endYear: 2030,
+          accountAssumptions: {
+            [ACC]: { growthProfile: { type: 'cpiLinked', operation: 'add', value: 0.002 } },
+          },
+        },
+      ],
+    });
+
+    const result = parsePlanFile(planFile);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.epochs[0].accountAssumptions?.[ACC]?.growthProfile).toEqual({
+        type: 'cpiLinked',
+        operation: 'add',
+        value: 0.002,
+      });
+    }
+  });
+});

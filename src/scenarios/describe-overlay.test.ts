@@ -6,10 +6,14 @@ import type { Assumptions, Settings } from '../schemas';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const P = '33333333-3333-4333-8333-333333333333';
+const L = '66666666-6666-4666-8666-666666666666';
 
 const baseline = {
   persons: [{ id: P, name: 'Matt', birthYear: 1975, retirementYear: 2035 }],
-  accounts: [{ id: A, name: 'Growth Fund', type: 'asset', growthProfile: { type: 'fixed', rate: 0.07 } }],
+  accounts: [
+    { id: A, name: 'Growth Fund', type: 'asset', growthProfile: { type: 'fixed', rate: 0.07 } },
+    { id: L, name: 'Reverse Mortgage', type: 'liability', growthProfile: { type: 'fixed', rate: 0 }, interestRate: 0.055, creditLimit: 700000 },
+  ],
   events: [{ id: '55555555-5555-4555-8555-555555555555', year: 2027, type: 'expense', description: 'Car repair', amount: 2000 }],
   epochs: [{ id: '44444444-4444-4444-8444-444444444444', name: 'Base', startYear: 2020, endYear: 2060 }],
   assumptions: { cpi: { baseValue: 0.025 } } as Assumptions,
@@ -44,6 +48,19 @@ describe('describeOverlay', () => {
     expect(lines[0]).toContain('Roof repair');
     expect(lines[0]).toContain('2028');
     expect(lines[0]).toContain('[home]');
+  });
+
+  it('describes a liability creditLimit change in dollars', () => {
+    const lines = describeOverlay(
+      parse({
+        name: 'Reverse mortgage unavailable',
+        accounts: [{ accountId: L, changes: { creditLimit: 0 } }],
+      }),
+      baseline,
+    );
+    expect(lines[0]).toContain('Reverse Mortgage');
+    expect(lines[0]).toContain('creditLimit');
+    expect(lines[0]).toContain('$0');
   });
 
   it('describes person and CPI changes', () => {

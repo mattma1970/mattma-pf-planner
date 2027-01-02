@@ -14,11 +14,35 @@ import { createPerson } from '../actions/persons';
 type MigrationFn = (data: Record<string, unknown>) => Record<string, unknown>;
 
 const migrations: Record<number, MigrationFn> = {
-  // Example for future migrations:
-  // 1: (data) => {
-  //   // Migrate from v1 to v2
-  //   return { ...data, newField: 'default' };
-  // },
+  /**
+   * v1 → v2: epoch account growth overrides became self-contained GrowthProfiles.
+   *
+   * v1 stored a bare `growthRate` scalar whose meaning was inferred from the account's
+   * profile at forecast time (a rate for fixed accounts, a CPI spread for CPI-linked
+   * ones) — so switching an account's basis silently redefined every scenario that
+   * overrode it. v2 stores the whole profile. The legacy scalar is converted to an
+   * absolute fixed-rate profile: the only reading that is stable across basis changes.
+   */
+  1: (data) => {
+    if (!Array.isArray(data.epochs)) return data;
+    const epochs = data.epochs.map((epoch) => {
+      const e = epoch as Record<string, unknown>;
+      const accountAssumptions = e.accountAssumptions as
+        | Record<string, { growthRate?: number; [key: string]: unknown }>
+        | undefined;
+      if (!accountAssumptions) return e;
+      const next: Record<string, Record<string, unknown>> = {};
+      for (const [accountId, assumption] of Object.entries(accountAssumptions)) {
+        const { growthRate, ...rest } = assumption;
+        next[accountId] =
+          growthRate !== undefined
+            ? { ...rest, growthProfile: { type: 'fixed', rate: growthRate } }
+            : rest;
+      }
+      return { ...e, accountAssumptions: next };
+    });
+    return { ...data, epochs };
+  },
 };
 
 /**

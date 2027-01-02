@@ -118,3 +118,60 @@ export function extractScenarioJson(text: string): ScenarioExtraction {
   }
   return { kind: 'none' };
 }
+
+export type ScenarioExtractions =
+  | { kind: 'none' }
+  | { kind: 'invalid'; reason: string; raw: string }
+  | { kind: 'parsed'; values: unknown[] };
+
+/**
+ * Like extractScenarioJson, but collects EVERY parseable overlay block so a single
+ * reply can propose several variants for comparison. A fenced array is expanded
+ * into its items; unfenced fallback behaviour matches the singular version.
+ */
+export function extractScenariosJson(text: string): ScenarioExtractions {
+  const fenceRe = /```(scenario|json)\s*\n([\s\S]*?)```/g;
+  const values: unknown[] = [];
+  let sawFence = false;
+  let firstRaw = '';
+  let match: RegExpExecArray | null;
+  while ((match = fenceRe.exec(text)) !== null) {
+    sawFence = true;
+    const raw = match[2].trim();
+    if (!firstRaw) firstRaw = raw;
+    try {
+      const value = JSON.parse(raw);
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          if (item && typeof item === 'object') values.push(item);
+        }
+      } else if (value && typeof value === 'object') {
+        values.push(value);
+      }
+    } catch {
+      // Skip unparseable fences; if none parse we report invalid below.
+    }
+  }
+  if (sawFence) {
+    if (values.length > 0) return { kind: 'parsed', values };
+    return { kind: 'invalid', reason: 'no fenced scenario/json block parsed as a JSON object', raw: firstRaw };
+  }
+
+  const trimmed = text.trim();
+  const attempts: string[] = [trimmed];
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start !== -1 && end > start) attempts.push(trimmed.slice(start, end + 1));
+  for (const raw of attempts) {
+    if (!raw) continue;
+    try {
+      const value = JSON.parse(raw);
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        return { kind: 'parsed', values: [value] };
+      }
+    } catch {
+      // Keep trying.
+    }
+  }
+  return { kind: 'none' };
+}

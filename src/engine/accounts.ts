@@ -45,33 +45,44 @@ export function projectAccountValue(
   previousValue: number,
   assumptions: ResolvedAssumptions,
   yearsSinceStart: number = 1,
-  epochGrowthParamOverride?: number
+  profileOverride?: GrowthProfile
 ): number {
   const growthRate = calculateGrowthRate(
     account.growthProfile,
     assumptions,
     yearsSinceStart,
-    epochGrowthParamOverride
+    profileOverride
   );
 
   return previousValue * (1 + growthRate);
 }
 
-function calculateGrowthRate(
+/**
+ * Compute the growth rate for one year.
+ *
+ * `profileOverride` (from an epoch or scenario) REPLACES the account's profile
+ * wholesale, calculation basis included: every parameter is read from the override
+ * itself and the account's own profile plays no part in interpreting it. This is
+ * what makes overrides durable - switching the account's basis later can never
+ * silently redefine what an override means.
+ */
+export function calculateGrowthRate(
   profile: GrowthProfile,
   assumptions: ResolvedAssumptions,
   yearsSinceStart: number,
-  epochParamOverride?: number
+  profileOverride?: GrowthProfile
 ): number {
-  switch (profile.type) {
+  const effective = profileOverride ?? profile;
+
+  switch (effective.type) {
     case 'fixed':
-      return epochParamOverride ?? profile.rate;
+      return effective.rate;
 
     case 'cpiLinked': {
-      const value = epochParamOverride ?? profile.value ?? 0;
-      switch (profile.operation) {
-        case 'add':
-          return assumptions.cpi + value;
+      // CPI itself is a plan-level assumption and still resolves live; only the
+      // operation and spread come from the effective profile.
+      const value = effective.value ?? 0;
+      switch (effective.operation) {
         case 'subtract':
           return assumptions.cpi - value;
         case 'multiply':
@@ -81,15 +92,11 @@ function calculateGrowthRate(
       }
     }
 
-    case 'increasing': {
-      const baseRate = epochParamOverride ?? profile.rate;
-      return baseRate + (profile.changePerYear ?? 0.005) * (yearsSinceStart - 1);
-    }
+    case 'increasing':
+      return effective.rate + (effective.changePerYear ?? 0.005) * (yearsSinceStart - 1);
 
-    case 'decreasing': {
-      const baseRate = epochParamOverride ?? profile.rate;
-      return Math.max(0, baseRate - (profile.changePerYear ?? 0.005) * (yearsSinceStart - 1));
-    }
+    case 'decreasing':
+      return Math.max(0, effective.rate - (effective.changePerYear ?? 0.005) * (yearsSinceStart - 1));
 
     default:
       return 0;

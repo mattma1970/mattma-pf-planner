@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { Button, Input, NotesField, Select } from '../ui';
 import { AssumptionOverrideIndicator, formatPercent } from './AssumptionOverrideIndicator';
 import { assumptionCoverage, listEpochOverrides } from '../../engine/assumption-resolution';
+import { describeGrowthProfile } from '../../lib/format-growth';
 import type { Epoch } from '../../schemas/epoch';
 import type { Account, AccountInput, GrowthProfile, AccountCondition, EndBehavior, LiquidityType, IncomeTaxTreatment, GrowthOperation, LiabilityPaymentType, LiabilityInterestTreatment, AssetSubType, IncomeSubType, IncomeAsSuperContributionConfig } from '../../schemas/account';
 import type { Person } from '../../schemas/person';
@@ -35,53 +36,26 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
 
   // Provenance labels: describe the account's own (saved) values so the UI can show what
   // the engine uses when no epoch override is in effect.
-  const accountGrowthLabel = (() => {
-    const gp = account?.growthProfile;
-    if (!gp) return 'not set';
-    switch (gp.type) {
-      case 'fixed':
-        return formatPercent(gp.rate);
-      case 'cpiLinked':
-        return gp.operation === 'multiply'
-          ? `CPI × ${gp.value ?? 0}`
-          : `CPI ${gp.operation === 'subtract' ? '−' : '+'} ${formatPercent(gp.value ?? 0)}`;
-      case 'increasing':
-        return `${formatPercent(gp.rate)} +${formatPercent(gp.changePerYear ?? 0)}/yr`;
-      case 'decreasing':
-        return `${formatPercent(gp.rate)} −${formatPercent(gp.changePerYear ?? 0)}/yr`;
-      case 'none':
-        return 'event-driven (no growth)';
-      default:
-        return 'not set';
-    }
-  })();
+  const accountGrowthLabel = account?.growthProfile
+    ? describeGrowthProfile(account.growthProfile)
+    : 'not set';
   const accountReturnLabel =
     account?.returnRate !== undefined ? formatPercent(account.returnRate) : 'not set';
-  // Epoch overrides replace the growth profile's parameter, so for CPI-linked accounts the
-  // override is a CPI adjustment, not a final rate.
-  const formatGrowthValue = (value: number) => {
-    const gp = account?.growthProfile;
-    if (gp?.type === 'cpiLinked') {
-      if (gp.operation === 'multiply') return `CPI × ${value}`;
-      return `CPI ${gp.operation === 'subtract' ? '−' : '+'} ${formatPercent(value)}`;
-    }
-    return formatPercent(value);
-  };
 
   // Epoch-override provenance: does any epoch override this field, and is the account's
   // own value entirely displaced across the plan horizon? When fully displaced the input
   // is disabled/greyed (editing it would change nothing); when only partially displaced
   // it stays editable because the account value still governs the uncovered years.
   const growthOverridden =
-    account && epochs ? listEpochOverrides(account.id, 'growthRate', epochs).length > 0 : false;
+    account && epochs ? listEpochOverrides(account.id, 'growthProfile', epochs).length > 0 : false;
   const returnOverridden =
     account && epochs ? listEpochOverrides(account.id, 'returnRate', epochs).length > 0 : false;
-  const fieldFullyOverridden = (field: 'growthRate' | 'returnRate') => {
+  const fieldFullyOverridden = (field: 'growthProfile' | 'returnRate') => {
     if (!account || !epochs || !planYears) return false;
     const segs = assumptionCoverage(account.id, field, epochs, planYears.startYear, planYears.endYear);
     return segs.length > 0 && segs.every((s) => s.source === 'epoch');
   };
-  const growthInputDisabled = fieldFullyOverridden('growthRate');
+  const growthInputDisabled = fieldFullyOverridden('growthProfile');
   const returnInputDisabled = fieldFullyOverridden('returnRate');
   const disabledAssumptionClass = 'bg-gray-100 text-gray-400 cursor-not-allowed';
 
@@ -89,12 +63,11 @@ export function AccountForm({ account, accounts, persons, settings, onSubmit, on
     account && epochs && growthOverridden ? (
       <AssumptionOverrideIndicator
         account={account}
-        field="growthRate"
-        title="Growth rate"
+        field="growthProfile"
+        title="Growth"
         epochs={epochs}
         accountValueLabel={accountGrowthLabel}
         planYears={planYears}
-        formatValue={formatGrowthValue}
         onViewEpoch={onViewEpoch}
       />
     ) : null;

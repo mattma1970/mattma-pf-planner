@@ -1,5 +1,7 @@
 import type { PlanData } from '../schemas/plan-file';
 import type { ScenarioOverlay } from './overlay-schema';
+import { describeGrowthProfile } from '../lib/format-growth';
+import { resolveGrowthOverride } from '../schemas/epoch';
 
 /** Rates are stored as decimals (0.065 = 6.5%); render them as percentages for humans. */
 const pct = (rate: number): string => `${+(rate * 100).toFixed(2)}%`;
@@ -22,8 +24,11 @@ export function describeOverlay(overlay: ScenarioOverlay, baseline: PlanData): s
     const parts: string[] = [];
     if (ep.globalAssumptions?.cpi !== undefined) parts.push('CPI change');
     for (const [accId, ch] of Object.entries(ep.accountAssumptions ?? {})) {
+      const growth = resolveGrowthOverride(ch);
       const bits = [
-        ch.growthRate !== undefined ? `growth ${pct(ch.growthRate)}` : null,
+        growth
+          ? `growth \u2192 ${describeGrowthProfile(growth.profile)}${growth.legacy ? ' (legacy, assumed fixed)' : ''}`
+          : null,
         ch.returnRate !== undefined ? `return ${pct(ch.returnRate)}` : null,
       ].filter(Boolean);
       if (bits.length) parts.push(`${accountName(accId)}: ${bits.join(', ')}`);
@@ -31,7 +36,21 @@ export function describeOverlay(overlay: ScenarioOverlay, baseline: PlanData): s
     lines.push(`Add epoch "${ep.name}" (${ep.startYear}\u2013${ep.endYear})${parts.length ? ': ' + parts.join('; ') : ''}`);
   }
   for (const ch of overlay.epochs?.modify ?? []) {
-    lines.push(`Modify epoch "${epochName(ch.epochId)}": ${Object.keys(ch.changes).join(', ')} updated`);
+    const parts: string[] = [];
+    for (const [accId, asOf] of Object.entries(ch.changes.accountAssumptions ?? {})) {
+      const growth = resolveGrowthOverride(asOf);
+      const bits = [
+        growth
+          ? `growth \u2192 ${describeGrowthProfile(growth.profile)}${growth.legacy ? ' (legacy, assumed fixed)' : ''}`
+          : null,
+        asOf.returnRate !== undefined ? `return ${pct(asOf.returnRate)}` : null,
+      ].filter(Boolean);
+      if (bits.length) parts.push(`${accountName(accId)}: ${bits.join(', ')}`);
+    }
+    const otherKeys = Object.keys(ch.changes).filter((k) => k !== 'accountAssumptions');
+    lines.push(
+      `Modify epoch "${epochName(ch.epochId)}": ${[...parts, ...otherKeys.map((k) => `${k} updated`)].join('; ') || 'no changes'}`,
+    );
   }
   for (const id of overlay.epochs?.remove ?? []) lines.push(`Remove epoch "${epochName(id)}"`);
 
@@ -50,6 +69,9 @@ export function describeOverlay(overlay: ScenarioOverlay, baseline: PlanData): s
     const bits = [
       ch.changes.returnRate !== undefined ? `returnRate \u2192 ${pct(ch.changes.returnRate)}` : null,
       ch.changes.interestRate !== undefined ? `interestRate \u2192 ${pct(ch.changes.interestRate)}` : null,
+      ch.changes.creditLimit !== undefined
+        ? `creditLimit \u2192 $${ch.changes.creditLimit.toLocaleString()}`
+        : null,
       ch.changes.growthProfile
         ? `growthProfile \u2192 ${ch.changes.growthProfile.type}${'rate' in ch.changes.growthProfile ? ` @ ${pct(ch.changes.growthProfile.rate)}` : ''}`
         : null,

@@ -14,6 +14,8 @@ export function buildPlanContext(plan: PlanData): unknown {
       growthProfile: a.growthProfile,
       ...(a.returnRate !== undefined ? { returnRate: a.returnRate } : {}),
       ...(a.interestRate !== undefined ? { interestRate: a.interestRate } : {}),
+      ...(a.creditLimit !== undefined ? { creditLimit: a.creditLimit } : {}),
+      ...(a.paymentType !== undefined ? { paymentType: a.paymentType } : {}),
     })),
     epochs: plan.epochs.map((e) => ({
       id: e.id,

@@ -1,7 +1,18 @@
 import type { Epoch } from '../schemas/epoch';
+import { resolveGrowthOverride, type ResolvedGrowthOverride } from '../schemas/epoch';
+import type { GrowthProfile } from '../schemas/account';
 
-/** Assumption fields that can be overridden per-epoch for a specific account. */
-export type AssumptionField = 'growthRate' | 'returnRate';
+/**
+ * Assumption fields that can be overridden per-epoch for a specific account.
+ *
+ * 'growthProfile' resolves to a full GrowthProfile (self-contained, basis pinned);
+ * a legacy scalar `growthRate` in the stored assumption is normalised to a fixed-rate
+ * profile and flagged. 'returnRate' remains a plain scalar.
+ */
+export type AssumptionField = 'growthProfile' | 'returnRate';
+
+/** The resolved value of an override: a growth profile or a plain rate. */
+export type AssumptionValue = GrowthProfile | number;
 
 /**
  * Canonical epoch sequence: ascending by start year. Start years are the truth of
@@ -14,9 +25,33 @@ export function compareEpochsChronologically(a: Epoch, b: Epoch): number {
 }
 
 export interface AccountAssumptionOverride {
-  value: number;
+  value: AssumptionValue;
+  /** Growth overrides only: true when the value came from a legacy scalar growthRate. */
+  legacy?: boolean;
   /** The epoch that provided the override (for provenance display). */
   epoch: Epoch;
+}
+
+/** Read the raw stored override for one field of one account's epoch assumption. */
+function rawAssumptionOverride(
+  epoch: Epoch,
+  accountId: string,
+  field: AssumptionField,
+): ResolvedGrowthOverride | number | undefined {
+  const assumption = epoch.accountAssumptions?.[accountId];
+  if (!assumption) return undefined;
+  if (field === 'growthProfile') return resolveGrowthOverride(assumption);
+  return assumption.returnRate;
+}
+
+function toAccountAssumptionOverride(
+  raw: ResolvedGrowthOverride | number,
+  epoch: Epoch,
+): AccountAssumptionOverride {
+  if (typeof raw === 'object') {
+    return { value: raw.profile, legacy: raw.legacy, epoch };
+  }
+  return { value: raw, epoch };
 }
 
 /**
@@ -44,19 +79,34 @@ export function findAccountAssumptionOverride(
   for (let i = sortedEpochs.length - 1; i >= 0; i--) {
     const epoch = sortedEpochs[i];
     if (year >= epoch.startYear && year <= epoch.endYear) {
-      const override = epoch.accountAssumptions?.[accountId]?.[field];
-      if (override !== undefined) return { value: override, epoch };
+      const own = rawAssumptionOverride(epoch, accountId, field);
+      if (own !== undefined) return toAccountAssumptionOverride(own, epoch);
 
       // Carry-forward: a covering epoch without its own override inherits from the
       // most recent earlier epoch that defines one.
       for (let j = i - 1; j >= 0; j--) {
-        const prev = sortedEpochs[j].accountAssumptions?.[accountId]?.[field];
-        if (prev !== undefined) return { value: prev, epoch: sortedEpochs[j] };
+        const prev = rawAssumptionOverride(sortedEpochs[j], accountId, field);
+        if (prev !== undefined) return toAccountAssumptionOverride(prev, sortedEpochs[j]);
       }
       break;
     }
   }
   return undefined;
+}
+
+/**
+ * Growth-specific convenience wrapper: the resolved override as a full GrowthProfile
+ * (plus the legacy flag and provenance epoch), or undefined when the account's own
+ * profile governs.
+ */
+export function findGrowthProfileOverride(
+  accountId: string,
+  year: number,
+  epochs: Epoch[],
+): (ResolvedGrowthOverride & { epoch: Epoch }) | undefined {
+  const override = findAccountAssumptionOverride(accountId, year, epochs, 'growthProfile');
+  if (!override) return undefined;
+  return { profile: override.value as GrowthProfile, legacy: override.legacy ?? false, epoch: override.epoch };
 }
 
 export type AssumptionSource = 'account' | 'epoch';
@@ -65,7 +115,7 @@ export interface ResolvedAssumption {
   /** Which layer of the cascade wins for this year. */
   source: AssumptionSource;
   /** The epoch-provided value when source === 'epoch'; undefined when the account default applies. */
-  value: number | undefined;
+  value: AssumptionValue | undefined;
   /** The epoch that provided the override, when source === 'epoch'. */
   epoch?: Epoch;
 }
@@ -123,7 +173,9 @@ export function assumptionCoverage(
 
 export interface EpochOverrideInfo {
   epoch: Epoch;
-  value: number;
+  value: AssumptionValue;
+  /** Growth overrides only: true when the value came from a legacy scalar growthRate. */
+  legacy?: boolean;
 }
 
 /**
@@ -139,7 +191,9 @@ export function listEpochOverrides(
   return [...epochs]
     .sort(compareEpochsChronologically)
     .flatMap((epoch) => {
-      const value = epoch.accountAssumptions?.[accountId]?.[field];
-      return value !== undefined ? [{ epoch, value }] : [];
+      const raw = rawAssumptionOverride(epoch, accountId, field);
+      if (raw === undefined) return [];
+      const override = toAccountAssumptionOverride(raw, epoch);
+      return [{ epoch, value: override.value, legacy: override.legacy }];
     });
 }
