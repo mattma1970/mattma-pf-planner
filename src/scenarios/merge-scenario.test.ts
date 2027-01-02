@@ -135,6 +135,20 @@ describe('applyOverlay', () => {
     expect(liability?.interestRate).toBe(0.055); // untouched
   });
 
+  it('applies an initialValue change without touching other fields', () => {
+    const result = applyOverlay(
+      fixture(),
+      parse({
+        name: 'Bigger opening balance',
+        accounts: [{ accountId: A, changes: { initialValue: 250000 } }],
+      }),
+    );
+    const acct = result.accounts.find((a) => a.id === A);
+    expect(acct?.initialValue).toBe(250000);
+    expect(acct?.returnRate).toBe(0.07); // untouched
+    expect(acct?.growthProfile).toEqual({ type: 'fixed', rate: 0.07 }); // untouched
+  });
+
   it('merges CPI assumptions without clobbering overrides', () => {
     const result = applyOverlay(
       fixture(),

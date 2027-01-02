@@ -72,6 +72,9 @@ export function describeOverlay(overlay: ScenarioOverlay, baseline: PlanData): s
       ch.changes.creditLimit !== undefined
         ? `creditLimit \u2192 $${ch.changes.creditLimit.toLocaleString()}`
         : null,
+      ch.changes.initialValue !== undefined
+        ? `initialValue \u2192 $${ch.changes.initialValue.toLocaleString()}`
+        : null,
       ch.changes.growthProfile
         ? `growthProfile \u2192 ${ch.changes.growthProfile.type}${'rate' in ch.changes.growthProfile ? ` @ ${pct(ch.changes.growthProfile.rate)}` : ''}`
         : null,
